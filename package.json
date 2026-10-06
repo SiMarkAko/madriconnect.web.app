@@ -1,0 +1,40 @@
+{
+  "name": "madriconnect",
+  "displayName": "MadriConnect",
+  "version": "1.0.0",
+  "description": "Find Local Services in Madridejos",
+  "main": "index.js",
+  "scripts": {
+    "build-android": "cordova build android",
+    "run-android": "cordova run android",
+    "platform-add": "cordova platform add android",
+    "plugin-add": "cordova plugin add cordova-plugin-geolocation cordova-plugin-statusbar cordova-plugin-inappbrowser cordova-plugin-whitelist cordova-plugin-splashscreen"
+  },
+  "keywords": [
+    "cordova",
+    "android",
+    "madridejos",
+    "local-services"
+  ],
+  "author": "Mark Argie R. Sarraga",
+  "license": "MIT",
+  "devDependencies": {
+    "cordova": "^12.0.0",
+    "cordova-android": "^15.0.0",
+    "cordova-plugin-geolocation": "^5.0.0",
+    "cordova-plugin-inappbrowser": "^6.0.0",
+    "cordova-plugin-statusbar": "^4.0.0"
+  },
+  "cordova": {
+    "platforms": [
+      "android"
+    ],
+    "plugins": {
+      "cordova-plugin-geolocation": {
+        "GPS_REQUIRED": "true"
+      },
+      "cordova-plugin-statusbar": {},
+      "cordova-plugin-inappbrowser": {}
+    }
+  }
+}

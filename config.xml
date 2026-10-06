@@ -1,0 +1,59 @@
+<?xml version='1.0' encoding='utf-8'?>
+<widget id="com.quickconnect.app" version="1.0.0"
+  xmlns="http://www.w3.org/ns/widgets"
+  xmlns:cdv="http://cordova.apache.org/ns/1.0">
+
+  <name>MadriConnect</name>
+  <description>Find Local Services in Madridejos</description>
+  <author email="batak@gmail.com" href="">Mark Argie R. Sarraga</author>
+
+  <content src="index.html" />
+
+  <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" />
+
+  <access origin="*" />
+  <allow-intent href="http://*/*" />
+  <allow-intent href="https://*/*" />
+  <allow-intent href="tel:*" />
+  <allow-intent href="sms:*" />
+  <allow-intent href="mailto:*" />
+  <allow-intent href="geo:*" />
+  <allow-navigation href="https://nominatim.openstreetmap.org/*" />
+  <allow-navigation href="https://server.arcgisonline.com/*" />
+  <allow-navigation href="https://*.arcgisonline.com/*" />
+  <allow-navigation href="https://*.tile.openstreetmap.fr/*" />
+
+  <platform name="android">
+    <allow-intent href="market:*" />
+
+    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="mdpi" />
+    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="hdpi" />
+    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xhdpi" />
+    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xxhdpi" />
+    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xxxhdpi" />
+
+    <preference name="android-minSdkVersion" value="22" />
+    <preference name="android-targetSdkVersion" value="36" />
+    <preference name="android-compileSdkVersion" value="36" />
+
+    <preference name="AndroidWindowSplashScreenBackground" value="#0B1B3D" />
+    <preference name="AndroidWindowSplashScreenAnimatedIcon" value="www/img/splash-native.png" />
+    <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#0B1B3D" />
+    <preference name="AndroidWindowSplashScreenAnimationDuration" value="0" />
+    <preference name="AndroidWindowSplashScreenDuration" value="0" />
+  </platform>
+
+  <plugin name="cordova-plugin-geolocation" spec="^5.0.0" />
+  <plugin name="cordova-plugin-statusbar" spec="^4.0.0" />
+  <plugin name="cordova-plugin-inappbrowser" spec="^6.0.0" />
+
+  <preference name="DisallowOverscroll" value="false" />
+  <preference name="android-hardwareAccelerated" value="true" />
+  <preference name="StatusBarOverlaysWebView" value="false" />
+  <preference name="StatusBarBackgroundColor" value="#0057D8" />
+  <preference name="StatusBarStyle" value="lightcontent" />
+  <preference name="orientation" value="portrait" />
+  <preference name="Fullscreen" value="false" />
+  <preference name="BackgroundColor" value="0xFFF8FAFC" />
+
+</widget>

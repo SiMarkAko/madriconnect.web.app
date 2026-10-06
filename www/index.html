@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta http-equiv="Content-Security-Policy"
+    content="default-src 'self' data: gap: https://ssl.gstatic.com 'unsafe-eval' 'unsafe-inline';
+             style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://unpkg.com https://fonts.googleapis.com;
+             font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com;
+             img-src 'self' data: blob: https: http:;
+             script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com;
+             connect-src 'self' https: http:;" />
+  <meta name="description" content="MadriConnect – Find local businesses in Madridejos, Cebu. Mobile and laptop repair shops and printing services in one app." />
+  <title>MadriConnect</title>
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Poppins:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" />
+  <link href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+
+<!-- Boot splash: covers native splash handoff, auto-dismissed by playBoot() in app.js -->
+<div id="bootSplash" class="boot-splash" aria-hidden="true">
+  <div class="boot-logo">
+    <img src="img/splash-icon.png" alt="MadriConnect" onerror="this.style.display='none';this.parentElement.innerHTML='<i class=\'bi bi-geo-alt-fill\'></i>'" />
+  </div>
+  <div class="boot-title">MadriConnect</div>
+  <div class="boot-sub">Find Local Services in Madridejos</div>
+  <div class="boot-loader"><span></span></div>
+</div>
+
+<div id="screen-intro" class="screen active">
+  <div class="intro-bg"></div>
+  <div class="intro-content">
+    <div class="intro-logo">
+      <div class="logo-icon logo-icon-img">
+        <img src="img/splash-icon.png" alt="MadriConnect logo" onerror="this.remove()" />
+      </div>
+      <h1 class="app-title">MadriConnect</h1>
+      <p class="app-subtitle">Find Local Services in Madridejos</p>
+      <div class="intro-tagline">Madridejos · Cebu, Philippines</div>
+    </div>
+    <div class="intro-actions">
+      <button class="btn btn-intro-admin" onclick="showAdminLogin()">
+        <i class="bi bi-box-arrow-in-right me-2"></i>Login
+      </button>
+      <button class="btn btn-intro-guest" onclick="guestMode()">
+        <i class="bi bi-person-fill me-2"></i>Continue as Guest
+      </button>
+    </div>
+    <div class="intro-footer">
+      <small><i class="bi bi-geo-fill me-1"></i>Madridejos, Cebu</small>
+    </div>
+  </div>
+</div>
+
+<div id="screen-login" class="screen">
+  <div class="login-header">
+    <button class="btn-back" onclick="showScreen('screen-intro')"><i class="bi bi-arrow-left"></i></button>
+    <h2>Login</h2>
+  </div>
+  <div class="login-body">
+    <div class="login-hero">
+      <div class="login-hero-ring">
+        <img src="img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" alt="MadriConnect Logo" class="login-hero-logo" onerror="this.onerror=null;this.src='img/logo.png';this.style.background='#fff'" />
+      </div>
+      <div class="login-hero-label"><i class="bi bi-shield-check-fill me-1"></i>Welcome</div>
+    </div>
+    <div class="login-shop-banner">
+      <img src="img/1876b72c-d657-48b9-91ae-5d42bec57f0a.jpg" alt="Madridejos Banner" class="login-banner-img" onerror="this.style.display='none';this.nextElementSibling.style.position='static';this.nextElementSibling.style.background='linear-gradient(135deg,#0057D8,#0A2F7C)';this.nextElementSibling.style.padding='14px'" />
+      <div class="login-banner-overlay">
+        <i class="bi bi-geo-alt-fill me-1"></i>Madridejos, Cebu
+      </div>
+    </div>
+    <div class="login-card">
+      <div class="login-card-title">Welcome Back</div>
+      <div class="login-card-sub">Sign in to MadriConnect</div>
+      <div class="input-group-custom mb-3">
+        <div class="input-icon"><i class="bi bi-envelope-fill"></i></div>
+        <input type="email" class="custom-input" id="loginEmail" placeholder="Email" />
+      </div>
+      <div class="input-group-custom mb-3">
+        <div class="input-icon"><i class="bi bi-lock-fill"></i></div>
+        <input type="password" class="custom-input" id="loginPassword" placeholder="Password" />
+        <button class="input-eye" type="button" onclick="togglePass()" id="eyeBtn"><i class="bi bi-eye-fill" id="eyeIcon"></i></button>
+      </div>
+      <div id="loginError" class="login-error d-none"></div>
+      <button class="btn-login w-100" onclick="doLogin()">
+        <i class="bi bi-box-arrow-in-right me-2"></i>Sign In
+      </button>
+      <div class="login-hint">
+        <i class="bi bi-info-circle me-1"></i>
+        Enter your registered credentials to continue
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="screen-main" class="screen">
+
+  <div class="topbar" id="mainTopbar">
+    <div class="topbar-left">
+      <div class="topbar-logo-mark"><i class="bi bi-shop-window"></i></div>
+      <div class="topbar-brand">
+        <span class="topbar-logo">MadriConnect</span>
+        <span class="topbar-sub"><i class="bi bi-geo-alt-fill"></i> Madridejos, Cebu</span>
+      </div>
+    </div>
+    <div class="topbar-right">
+      <span id="userBadge" class="user-badge"></span>
+      <button class="btn-topbar" id="logoutBtn" onclick="doLogout()"><i class="bi bi-box-arrow-right"></i></button>
+    </div>
+  </div>
+
+  <div class="tab-content-area">
+
+    <div id="tab-home" class="tab-pane active-tab">
+      <div class="home-hero">
+        <div class="home-hero-badge"><i class="bi bi-stars"></i> Local Business Directory</div>
+        <h2 class="home-hero-title">Find Local Services<br/>in Madridejos</h2>
+        <p class="home-hero-sub">Mobile &amp; laptop repair shops and printing services — all local.</p>
+        <div class="home-hero-loc"><i class="bi bi-geo-alt-fill"></i> Madridejos, Cebu, Philippines</div>
+      </div>
+      <div class="search-area">
+        <div class="search-bar-wrap">
+          <i class="bi bi-search search-icon"></i>
+          <input type="text" id="searchInput" class="search-input" placeholder="Search shops, services..." oninput="filterShops()" />
+          <button class="btn-clear-search" id="clearSearch" onclick="clearSearch()" style="display:none"><i class="bi bi-x-circle-fill"></i></button>
+        </div>
+        <div class="filter-chips" id="filterChips">
+          <!-- populated dynamically by renderBarangayChips() : All + 14 barangays with counts -->
+        </div>
+        <div class="category-chips" id="categoryChips">
+          <button class="chip-cat active" onclick="setCatFilter('all',this)"><i class="bi bi-grid-fill me-1"></i>All</button>
+          <button class="chip-cat" onclick="setCatFilter('Mobile Repair',this)"><i class="bi bi-phone-fill me-1"></i>Mobile</button>
+          <button class="chip-cat" onclick="setCatFilter('Laptop Repair',this)"><i class="bi bi-laptop-fill me-1"></i>Laptop</button>
+          <button class="chip-cat" onclick="setCatFilter('Printing Services',this)"><i class="bi bi-printer-fill me-1"></i>Printing</button>
+        </div>
+      </div>
+      <div id="shopStats" class="shop-stats"></div>
+      <div id="nearbySection" class="nearby-section d-none">
+        <div class="nearby-head"><span><i class="bi bi-crosshair"></i> Nearby you</span><small id="nearbyHint"></small></div>
+        <div id="nearbyList" class="nearby-list"></div>
+      </div>
+      <div id="shopList" class="shop-list"></div>
+      <div id="noResults" class="no-results d-none">
+        <i class="bi bi-search"></i>
+        <p>No shops found</p>
+        <small>Try a different search or filter</small>
+      </div>
+    </div>
+
+    <div id="tab-map" class="tab-pane">
+      <div class="map-search-bar">
+        <i class="bi bi-search map-search-icon"></i>
+        <input type="text" id="mapSearchInput" class="map-search-input" placeholder="Search shops on map..." oninput="filterMapMarkers()" />
+        <button class="map-search-clear d-none" id="mapClearSearch" onclick="clearMapSearch()"><i class="bi bi-x-circle-fill"></i></button>
+      </div>
+
+      <div id="mapStatusBar" class="map-status-bar">
+        <span class="stat stat-total" id="mapShopTotal">11 Shops</span>
+        <span class="stat stat-located" id="mapLocatedCount">0 Located</span>
+        <span class="stat stat-need" id="mapNeedCount">0 Need Location</span>
+      </div>
+
+      <div class="map-stage">
+        <div id="leafletMap"></div>
+        <button class="map-recenter" onclick="recenterMap()" aria-label="Recenter">
+          <i class="bi bi-crosshair"></i>
+        </button>
+        <div class="map-legend">
+          <div class="legend-item"><span class="legend-dot dot-mobile"></span> Mobile</div>
+          <div class="legend-item"><span class="legend-dot dot-laptop"></span> Laptop</div>
+          <div class="legend-item"><span class="legend-dot dot-print"></span> Print</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-dev" class="tab-pane">
+      <div class="dev-page">
+
+        <div class="dev-hero">
+          <img src="img/Mark.jpg" alt="Mark Argie R. Sarraga" class="dev-hero-img" />
+          <div class="dev-hero-overlay">
+            <div class="dev-hero-name">Mark Argie R. Sarraga</div>
+            <div class="dev-hero-role">
+              <i class="bi bi-mortarboard-fill me-1"></i>BSIT · 3rd Year · IT Student
+            </div>
+            <div class="dev-hero-loc">
+              <i class="bi bi-geo-alt-fill me-1"></i>Madridejos, Cebu
+            </div>
+          </div>
+        </div>
+
+        <div class="dev-body">
+
+          <div class="dev-stat-row">
+            <div class="dev-stat">
+              <div class="dev-stat-num">4</div>
+              <div class="dev-stat-lbl">Technologies</div>
+            </div>
+            <div class="dev-stat-divider"></div>
+            <div class="dev-stat">
+              <div class="dev-stat-num">1</div>
+              <div class="dev-stat-lbl">Municipalities</div>
+            </div>
+            <div class="dev-stat-divider"></div>
+            <div class="dev-stat">
+              <div class="dev-stat-num">11</div>
+              <div class="dev-stat-lbl">Shops Listed</div>
+            </div>
+          </div>
+
+          <div class="dev-section">
+            <div class="dev-section-title"><i class="bi bi-app me-2"></i>About the App</div>
+            <p>MadriConnect is a mobile directory app that helps residents and visitors of Madridejos quickly find local service providers — from mobile repair shops to printing services. Built with Apache Cordova for Android.</p>
+          </div>
+
+          <div class="dev-section">
+            <div class="dev-section-title"><i class="bi bi-bullseye me-2"></i>Purpose</div>
+            <p>Centralized, fast access to repair shops and printing services across Madridejos — all in one app.</p>
+          </div>
+
+          <div class="dev-section">
+            <div class="dev-section-title"><i class="bi bi-stack me-2"></i>Tech Stack</div>
+            <div class="tech-grid">
+              <div class="tech-item"><i class="bi bi-phone-fill"></i><span>Apache Cordova</span></div>
+              <div class="tech-item"><i class="bi bi-bootstrap-fill"></i><span>Bootstrap 5</span></div>
+              <div class="tech-item"><i class="bi bi-map-fill"></i><span>Leaflet.js</span></div>
+              <div class="tech-item"><i class="bi bi-code-slash"></i><span>HTML/CSS/JS</span></div>
+            </div>
+          </div>
+
+          <div class="dev-section">
+            <div class="dev-section-title"><i class="bi bi-geo-alt-fill me-2"></i>Coverage Area</div>
+            <div class="coverage-list">
+              <div class="coverage-item"><i class="bi bi-pin-map-fill"></i> Madridejos</div>
+            </div>
+          </div>
+
+          <div class="dev-footer-card">
+            <i class="bi bi-heart-fill dev-footer-heart"></i>
+            <div class="dev-footer-text">Made with passion for Madridejos</div>
+            <div class="dev-footer-copy">© 2025 MadriConnect · Mark Argie R. Sarraga</div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <nav class="bottom-nav">
+    <button class="nav-item active" id="navHome" onclick="switchTab('home')">
+      <i class="bi bi-house-fill"></i>
+      <span>Home</span>
+    </button>
+    <button class="nav-item" id="navMap" onclick="clearNavRoute(); switchTab('map')">
+      <i class="bi bi-map-fill"></i>
+      <span>Map</span>
+    </button>
+    <button class="nav-item" id="navDev" onclick="switchTab('dev')">
+      <i class="bi bi-person-circle"></i>
+      <span>Developer</span>
+    </button>
+  </nav>
+
+  <button class="fab-add d-none" id="fabAdd" onclick="openAddShop()">
+    <i class="bi bi-plus-lg"></i>
+  </button>
+
+</div>
+
+<div id="screen-detail" class="screen">
+  <div class="detail-topbar">
+    <button class="btn-back" onclick="closeDetail()"><i class="bi bi-arrow-left"></i></button>
+    <span id="detailTitle">Shop Details</span>
+    <div id="detailAdminActions" class="d-none">
+      <button class="btn-icon-action" onclick="editCurrentShop()"><i class="bi bi-pencil-fill"></i></button>
+      <button class="btn-icon-action danger" onclick="deleteCurrentShop()"><i class="bi bi-trash-fill"></i></button>
+    </div>
+  </div>
+  <div id="detailContent" class="detail-content"></div>
+</div>
+
+<div class="modal fade" id="shopModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title" id="shopModalTitle">Add New Shop</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <input type="hidden" id="shopId" />
+        <div class="mb-3">
+          <label class="form-label">Shop Name <span class="text-danger">*</span></label>
+          <input type="text" class="form-control" id="shopName" placeholder="e.g. Madridejos Mobile Fix" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Category <span class="text-danger">*</span></label>
+          <select class="form-select" id="shopCategory">
+            <option value="">Select Category</option>
+            <option>Mobile Repair</option>
+            <option>Laptop Repair</option>
+            <option>Printing Services</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Municipality</label>
+          <select class="form-select" id="shopMunicipality" disabled>
+            <option selected>Madridejos</option>
+          </select>
+          <small class="text-muted">All shops are in Madridejos, Cebu</small>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Barangay <span class="text-danger">*</span></label>
+          <select class="form-select" id="shopBarangay">
+            <option value="">Select Barangay</option>
+            <option>Bunakan</option>
+            <option>Kangwayan</option>
+            <option>Kaongkod</option>
+            <option>Kodia</option>
+            <option>Maalat</option>
+            <option>Malbago</option>
+            <option>Mancilang</option>
+            <option>Pili</option>
+            <option>Poblacion</option>
+            <option>San Agustin</option>
+            <option>Tabagak</option>
+            <option>Talangnan</option>
+            <option>Tarong</option>
+            <option>Tugas</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Address <span class="text-danger">*</span></label>
+          <input type="text" class="form-control" id="shopAddress" placeholder="e.g. J.D. Villacarlos St., Poblacion" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Contact Number <span class="text-danger">*</span></label>
+          <input type="tel" class="form-control" id="shopPhone" placeholder="09XXXXXXXXX or 032XXXXXXX (10-11 digits)" maxlength="11" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Status</label>
+          <select class="form-select" id="shopStatus">
+            <option>Open</option>
+            <option>Closed</option>
+          </select>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Price Range</label>
+          <input type="text" class="form-control" id="shopPrice" placeholder="e.g. ₱200–₱500" />
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Description</label>
+          <textarea class="form-control" id="shopDesc" rows="3" placeholder="Services offered and pricing..."></textarea>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Location Coordinates (Optional)</label>
+          <div class="row g-2 mb-2">
+            <div class="col-6">
+              <input type="number" class="form-control" id="shopLat" placeholder="Latitude" step="any" />
+            </div>
+            <div class="col-6">
+              <input type="number" class="form-control" id="shopLng" placeholder="Longitude" step="any" />
+            </div>
+          </div>
+          <button class="btn btn-gps w-100" onclick="useMyLocation()">
+            <i class="bi bi-crosshair me-2"></i>Use My Current Location
+          </button>
+          <div id="gpsStatus" class="gps-status d-none"></div>
+          <small class="text-muted">Leave empty to use address-based geocoding</small>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">Shop Image</label>
+          <div class="image-input-tabs">
+            <button type="button" class="img-tab-btn active" id="tabUpload" onclick="switchImgTab('upload')">
+              <i class="bi bi-upload me-1"></i>Upload File
+            </button>
+            <button type="button" class="img-tab-btn" id="tabUrl" onclick="switchImgTab('url')">
+              <i class="bi bi-link-45deg me-1"></i>Image URL
+            </button>
+          </div>
+          <div id="imgTabUpload">
+            <input type="file" class="form-control mt-2" id="shopImage" accept="image/*" onchange="handleImageUpload(event)" />
+          </div>
+          <div id="imgTabUrl" class="d-none mt-2">
+            <input type="url" class="form-control" id="shopImageUrl" placeholder="https://..." oninput="handleUrlPreview()" />
+          </div>
+          <div id="imagePreview" class="image-preview-wrap d-none">
+            <img id="previewImg" src="" alt="Preview" />
+            <button type="button" class="btn-remove-img" onclick="removeShopImage()">
+              <i class="bi bi-x-circle-fill"></i> Remove Image
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-save" onclick="saveShop()">
+          <i class="bi bi-check-lg me-1"></i>Save Shop
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="deleteModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content">
+      <div class="modal-header border-0">
+        <h5 class="modal-title">Delete Shop</h5>
+      </div>
+      <div class="modal-body text-center py-3">
+        <div class="delete-icon"><i class="bi bi-exclamation-triangle-fill"></i></div>
+        <p class="mt-2">Are you sure you want to delete <strong id="deleteShopName"></strong>?</p>
+        <small class="text-muted">This action cannot be undone.</small>
+      </div>
+      <div class="modal-footer border-0">
+        <button class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Cancel</button>
+        <button class="btn btn-danger flex-fill" onclick="confirmDelete()">
+          <i class="bi bi-trash-fill me-1"></i>Delete
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="pickLocationModal" tabindex="-1">
+  <div class="modal-dialog modal-dialog-centered modal-lg">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-pin-map-fill me-1"></i>Set Location</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+      </div>
+      <div class="modal-body">
+        <div id="pickShopName" class="pick-shop-name"></div>
+        <div id="pickShopMeta" class="pick-shop-meta"></div>
+        <div class="pick-hint">
+          <i class="bi bi-info-circle-fill me-1"></i>
+          Tap the map to drop the exact pin, or use your current location. Drag the pin to fine-tune.
+        </div>
+        <div id="pickMap" class="pick-map"></div>
+        <div id="pickCoords" class="pick-coords"></div>
+        <div id="pickStatus" class="gps-status d-none"></div>
+        <button type="button" class="btn btn-gps w-100 mt-2" onclick="useMyLocationForPick()">
+          <i class="bi bi-crosshair me-2"></i>Use My Current Location
+        </button>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary flex-fill" data-bs-dismiss="modal">Cancel</button>
+        <button type="button" class="btn btn-save flex-fill" id="pickSaveBtn" onclick="confirmPickedLocation()">
+          <i class="bi bi-check-lg me-1"></i>Save Location
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast-container position-fixed bottom-0 end-0 p-3" style="z-index:9999">
+  <div id="appToast" class="toast align-items-center border-0" role="alert">
+    <div class="d-flex">
+      <div class="toast-body" id="toastMsg"></div>
+      <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast"></button>
+    </div>
+  </div>
+</div>
+
+<div id="loadingSpinner" class="loading-overlay d-none">
+  <div class="spinner-wrap">
+    <div class="spinner-border text-light" role="status"></div>
+    <div class="spinner-label">Loading...</div>
+  </div>
+</div>
+
+<script src="cordova.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js" onerror="console.warn('Bootstrap CDN failed - offline mode');window._bootstrapFailed=true"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" onerror="console.warn('Leaflet CDN failed - map offline');window._leafletFailed=true"></script>
+<script>
+// Inline fallback: if CDN scripts failed, ensure core UI still works
+window.addEventListener('error', function(e){ console.warn('Script error:', e.message); });
+setTimeout(function(){
+  if (typeof bootstrap === 'undefined') console.warn('Bootstrap not loaded - modals will use fallback');
+  if (typeof L === 'undefined') console.warn('Leaflet not loaded - map tab will show offline message');
+  // Force hide spinner if it got stuck
+  var sp = document.getElementById('loadingSpinner');
+  if (sp) sp.classList.add('d-none');
+}, 3000);
+</script>
+<script src="js/app.js"></script>
+</body>
+</html>
