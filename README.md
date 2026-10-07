@@ -208,12 +208,6 @@ There is no remote database or backend server in the current version.
 * [ ] Release signing
 * [ ] Google Play Store release
 
-## Author
-
-**Mark Argie R. Sarraga**
-
-BSIT 3rd Year
-Madridejos, Cebu, Philippines
 
 **MadriConnect**
 
