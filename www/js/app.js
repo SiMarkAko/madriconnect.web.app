@@ -3,8 +3,7 @@
 const STATE = {
   isAdmin: false,
   isGuest: false,
-  isUser: false,
-  userRole: null, // 'admin' | 'user' | 'guest'
+  userRole: null, // 'admin' | 'guest'
   userEmail: null,
   currentShopId: null,
   currentTab: 'home',
@@ -21,12 +20,89 @@ const STATE = {
   mapSearchQuery: '',
 };
 
-const ADMIN_EMAIL = 'batak@gmail.com';
-const ADMIN_PASS  = 'batak@123';
+// No plaintext credentials in this file. Admin hash lives in js/auth-config.js (ADMIN_HASH).
+// Login hashes the input with SHA-256 and compares hashes only.
 
 // Global hang protection: never let an uncaught error freeze the app
 window.addEventListener('error', e => console.error('[GlobalError]', e.message, e.error));
 window.addEventListener('unhandledrejection', e => { console.error('[UnhandledRejection]', e.reason); e.preventDefault(); });
+
+// Pure-JS SHA-256 (sync, no WebCrypto needed — works on file:// WebView, ASCII input)
+function sha256HexSync(ascii) {
+  function rightRotate(value, amount) { return (value >>> amount) | (value << (32 - amount)); }
+  var mathPow = Math.pow;
+  var maxWord = mathPow(2, 32);
+  var i, j;
+  var result = '';
+  var words = [];
+  var asciiBitLength = ascii.length * 8;
+  var hash = [];
+  var k = [];
+  var primeCounter = 0;
+  var isComposite = {};
+  for (var candidate = 2; primeCounter < 64; candidate++) {
+    if (!isComposite[candidate]) {
+      for (i = 0; i < 313; i += candidate) { isComposite[i] = candidate; }
+      hash[primeCounter] = (mathPow(candidate, 0.5) * maxWord) | 0;
+      k[primeCounter++] = (mathPow(candidate, 1 / 3) * maxWord) | 0;
+    }
+  }
+  ascii += '\x80';
+  while (ascii.length % 64 - 56) ascii += '\x00';
+  for (i = 0; i < ascii.length; i++) {
+    j = ascii.charCodeAt(i);
+    if (j >> 8) return '';
+    words[i >> 2] |= j << ((3 - i) % 4) * 8;
+  }
+  words[words.length] = (asciiBitLength / maxWord) | 0;
+  words[words.length] = asciiBitLength;
+  for (j = 0; j < words.length;) {
+    var w = words.slice(j, j += 16);
+    var oldHash = hash.slice(0, 8);
+    hash = hash.slice(0, 8);
+    for (i = 0; i < 64; i++) {
+      var w15 = w[i - 15], w2 = w[i - 2];
+      var a = hash[0], e = hash[4];
+      var temp1 = hash[7]
+        + (rightRotate(e, 6) ^ rightRotate(e, 11) ^ rightRotate(e, 25))
+        + ((e & hash[5]) ^ ((~e) & hash[6]))
+        + k[i]
+        + (w[i] = (i < 16) ? w[i] : (w[i - 16] + (rightRotate(w15, 7) ^ rightRotate(w15, 18) ^ (w15 >>> 3)) + w[i - 7] + (rightRotate(w2, 17) ^ rightRotate(w2, 19) ^ (w2 >>> 10))) | 0);
+      var temp2 = (rightRotate(a, 2) ^ rightRotate(a, 13) ^ rightRotate(a, 22)) + ((a & hash[1]) ^ (a & hash[2]) ^ (hash[1] & hash[2]));
+      hash = [(temp1 + temp2) | 0].concat(hash);
+      hash[4] = (hash[4] + temp1) | 0;
+    }
+    for (i = 0; i < 8; i++) { hash[i] = (hash[i] + oldHash[i]) | 0; }
+  }
+  for (i = 0; i < 8; i++) {
+    for (j = 3; j + 1; j--) {
+      var b = (hash[i] >> (j * 8)) & 255;
+      result += ((b < 16) ? '0' : '') + b.toString(16);
+    }
+  }
+  return result;
+}
+
+// ===== Admin auth (hash compare, no plaintext passwords anywhere) =====
+function initUsers() {
+  // Legacy plaintext store (qc_users) removed — wipe it so no password remains on device.
+  try { localStorage.removeItem('qc_users'); } catch (e) {}
+}
+function getUsers() { return []; }
+// Hash check — returns admin role only on exact hash match
+function backendAuth(email, pass) {
+  try {
+    const norm = String(email || '').trim().toLowerCase();
+    const expected = (typeof ADMIN_HASH === 'string' ? ADMIN_HASH : '').toLowerCase();
+    if (!norm || !expected) return null;
+    const hash = sha256HexSync(norm + ':' + String(pass));
+    if (hash && hash === expected) {
+      const name = (typeof ADMIN_NAME === 'string' && ADMIN_NAME) ? ADMIN_NAME : 'Admin';
+      return { role: 'admin', name: name, email: norm };
+    }
+  } catch (e) {}
+  return null;
+}
 
 // Bootstrap-safe helpers - if CDN failed (offline), fall back to no-modal behavior
 function safeModalShow(el) {
@@ -52,43 +128,7 @@ function safeModalHide(el) {
   if (el) { el.style.display = 'none'; el.classList.remove('show'); }
 }
 
-// ===== Mock Backend – User Store & Role Check =====
-const QC_USERS_KEY = 'qc_users';
-const DEFAULT_USERS = [
-  { email: 'batak@gmail.com', pass: 'batak@123', role: 'admin', name: 'Mark Argie R. Sarraga' },
-  { email: 'user@gmail.com',  pass: 'user@123',  role: 'user',  name: 'Demo User' },
-];
-
-function initUsers() {
-  try {
-    const raw = localStorage.getItem(QC_USERS_KEY);
-    if (!raw) {
-      localStorage.setItem(QC_USERS_KEY, JSON.stringify(DEFAULT_USERS));
-    } else {
-      const users = JSON.parse(raw) || [];
-      let changed = false;
-      // Remove legacy meah@gmail.com account if present and not the current admin
-      const legacyIdx = users.findIndex(u => String(u.email).toLowerCase() === 'meah@gmail.com' && String(ADMIN_EMAIL).toLowerCase() !== 'meah@gmail.com');
-      if (legacyIdx !== -1) { users.splice(legacyIdx, 1); changed = true; }
-      // Ensure admin account stays in sync with constants
-      const idx = users.findIndex(u => u.email.toLowerCase() === ADMIN_EMAIL.toLowerCase());
-      if (idx === -1) { users.push({ email: ADMIN_EMAIL, pass: ADMIN_PASS, role: 'admin', name: 'Mark Argie R. Sarraga' }); changed = true; }
-      else if (users[idx].pass !== ADMIN_PASS || users[idx].role !== 'admin') { users[idx].pass = ADMIN_PASS; users[idx].role = 'admin'; users[idx].name = 'Mark Argie R. Sarraga'; changed = true; }
-      if (changed) localStorage.setItem(QC_USERS_KEY, JSON.stringify(users));
-    }
-  } catch(e) {}
-}
-function getUsers() {
-  try { return JSON.parse(localStorage.getItem(QC_USERS_KEY)) || DEFAULT_USERS; } catch(e) { return DEFAULT_USERS; }
-}
-// Backend role check – simulates server verifying credentials and returning role
-function backendAuth(email, pass) {
-  const norm = String(email||'').trim().toLowerCase();
-  const users = getUsers();
-  const found = users.find(u => String(u.email).toLowerCase() === norm && String(u.pass) === String(pass));
-  if (found) return { role: found.role, name: found.name, email: found.email };
-  return null;
-}
+// (Admin auth is hash-based above — no plaintext user store.)
 
 const BARANGAYS = ["Bunakan","Kangwayan","Kaongkod","Kodia","Maalat","Malbago","Mancilang","Pili","Poblacion","San Agustin","Tabagak","Talangnan","Tarong","Tugas"];
 
@@ -142,6 +182,15 @@ document.addEventListener('deviceready', onDeviceReady, false);
 document.addEventListener('DOMContentLoaded', init, false);
 
 function onDeviceReady() {
+  try {
+    if (window.StatusBar) {
+      // Edge-to-edge: draw behind status bar, CSS safe-area padding handles offset.
+      // Topbar is white, so use dark icons for visibility.
+      StatusBar.overlaysWebView(true);
+      StatusBar.backgroundColorByHexString('#FFFFFF');
+      StatusBar.styleDefault();
+    }
+  } catch (_) {}
   document.addEventListener('resume', () => {
     document.body.style.position = '';
     document.body.style.width = '';
@@ -229,7 +278,11 @@ function init() {
   try { restoreSession(); } catch(e) { console.error('restoreSession failed:', e); try { showScreen('screen-intro'); } catch(_){} }
   try { requestUserLocation(); } catch(e) {}
   try { playBoot(); } catch(e) {}
-  // Fallback: if for any reason no screen is active after 1s, force intro
+  // Offline-first sync: local PouchDB mirrors localStorage, replicates to
+  // CouchDB when online (see js/sync-config.js + js/db-sync.js).
+  try { if (typeof PouchSync !== 'undefined') PouchSync.init(); } catch(e) { console.warn('Sync init skipped:', e); }
+  // Fallback: if for any reason no screen is active after boot finishes, force intro
+  // (must fire after playBoot's 2.5s + 0.6s fade so it never cuts the splash early)
   setTimeout(() => {
     try {
       const anyActive = document.querySelector('.screen.active');
@@ -239,7 +292,7 @@ function init() {
       document.getElementById('bootSplash')?.classList.add('hide');
       document.getElementById('screen-intro')?.classList.add('ready');
     } catch(e) {}
-  }, 1000);
+  }, 3500);
 }
 
 // Branded opening: global boot overlay covers native splash, then reveals intro with stagger
@@ -251,14 +304,15 @@ function playBoot() {
   const intro = document.getElementById('screen-intro');
   if (!boot) { intro?.classList.add('ready'); return; }
   // Start intro entrance slightly before boot fades for a seamless handoff
-  setTimeout(() => { try { intro?.classList.add('ready'); } catch(_) {} }, 900);
+  // (~2.5s visible boot: logo pop + title/sub stagger + loader sweeps ~2x, then 0.6s CSS fade)
+  setTimeout(() => { try { intro?.classList.add('ready'); } catch(_) {} }, 2000);
   setTimeout(() => {
     try {
       boot.classList.add('hide');
       intro?.classList.add('ready');
-      setTimeout(() => { try { boot.remove(); } catch(_) {} }, 700);
+      setTimeout(() => { try { boot.remove(); } catch(_) {} }, 600);
     } catch(_) {}
-  }, 1600);
+  }, 2500);
 }
 
 function restoreSession() {
@@ -275,18 +329,19 @@ function restoreSession() {
       showScreen('screen-intro');
       return;
     }
-    const { isAdmin, isGuest, isUser, userRole, userEmail } = data;
+    const { isAdmin, isGuest, userRole, userEmail } = data;
     // Support legacy sessions (pre-role)
     if (isAdmin || userRole === 'admin') {
-      STATE.isAdmin = true; STATE.isGuest = false; STATE.isUser = false;
-      STATE.userRole = 'admin'; STATE.userEmail = userEmail || ADMIN_EMAIL;
+      STATE.isAdmin = true; STATE.isGuest = false;
+      STATE.userRole = 'admin'; STATE.userEmail = userEmail || '';
       enterMain();
-    } else if (isUser || userRole === 'user') {
-      STATE.isAdmin = false; STATE.isGuest = false; STATE.isUser = true;
-      STATE.userRole = 'user'; STATE.userEmail = userEmail || '';
+    } else if (userRole === 'user') {
+      // Legacy User role removed — same permissions as Guest, convert to Guest
+      STATE.isAdmin = false; STATE.isGuest = true;
+      STATE.userRole = 'guest'; STATE.userEmail = null;
       enterMain();
     } else if (isGuest || userRole === 'guest') {
-      STATE.isAdmin = false; STATE.isGuest = true; STATE.isUser = false;
+      STATE.isAdmin = false; STATE.isGuest = true;
       STATE.userRole = 'guest'; STATE.userEmail = null;
       enterMain();
     } else {
@@ -650,6 +705,9 @@ function saveShops(shops) {
     }
     showToast('Image too large to save — shop saved without image.', 'warning');
   }
+  // Mirror to local PouchDB so live sync pushes it to CouchDB when online.
+  // Fire-and-forget: never blocks the UI, never fails the save.
+  try { if (typeof PouchSync !== 'undefined') PouchSync.pushMirror(); } catch(e) {}
   return true;
 }
 
@@ -673,7 +731,6 @@ function showAdminLogin() {
 function guestMode() {
   STATE.isGuest = true;
   STATE.isAdmin = false;
-  STATE.isUser = false;
   STATE.userRole = 'guest';
   STATE.userEmail = null;
   enterMain();
@@ -682,13 +739,12 @@ function guestMode() {
 function enterMain() {
   // Persist session so reopening the app resumes where the user left off
   // Include simple integrity tag to detect manual tampering (not cryptographically secure – server auth required for true security)
-  const payload = { isAdmin: STATE.isAdmin, isGuest: STATE.isGuest, isUser: STATE.isUser, userRole: STATE.userRole, userEmail: STATE.userEmail, ts: Date.now() };
+  const payload = { isAdmin: STATE.isAdmin, isGuest: STATE.isGuest, userRole: STATE.userRole, userEmail: STATE.userEmail, ts: Date.now() };
   payload.sig = btoa(String(payload.isAdmin) + '|' + String(payload.isGuest) + '|' + String(payload.userRole||'') + '|' + String(payload.userEmail||'') + '|madriconnect-v1');
   localStorage.setItem('qc_session', JSON.stringify(payload));
 
   const badge = document.getElementById('userBadge');
   if (STATE.isAdmin) badge.textContent = 'Admin';
-  else if (STATE.isUser) badge.textContent = 'User';
   else badge.textContent = 'Guest';
   if (STATE.userEmail) badge.title = STATE.userEmail;
 
@@ -700,12 +756,13 @@ function enterMain() {
   switchTab('home');
   showScreen('screen-main');
   renderShopList();
+  // Switch replication mode: admin = push+pull, guest = pull-only.
+  try { if (typeof PouchSync !== 'undefined') PouchSync.refreshRole(); } catch(_) {}
 }
 
 function doLogout() {
   STATE.isAdmin = false;
   STATE.isGuest = false;
-  STATE.isUser = false;
   STATE.userRole = null;
   STATE.userEmail = null;
   STATE.filterMunicipality = 'all';
@@ -751,19 +808,14 @@ function doLogin() {
     return;
   }
 
-  // Backend check – determines role
+  // Backend check – admin only (User role removed, Guest needs no login)
   const auth = backendAuth(email, pass);
-  if (auth) {
+  if (auth && auth.role === 'admin') {
     err.classList.add('d-none');
-    if (auth.role === 'admin') {
-      STATE.isAdmin = true; STATE.isGuest = false; STATE.isUser = false;
-      STATE.userRole = 'admin'; STATE.userEmail = auth.email;
-    } else if (auth.role === 'user') {
-      STATE.isAdmin = false; STATE.isGuest = false; STATE.isUser = true;
-      STATE.userRole = 'user'; STATE.userEmail = auth.email;
-    }
+    STATE.isAdmin = true; STATE.isGuest = false;
+    STATE.userRole = 'admin'; STATE.userEmail = auth.email;
     enterMain();
-    showToast(`Welcome ${auth.role === 'admin' ? 'Admin' : 'User'}!`, 'success');
+    showToast('Welcome Admin!', 'success');
   } else {
     err.textContent = 'Invalid email or password.';
     err.classList.remove('d-none');

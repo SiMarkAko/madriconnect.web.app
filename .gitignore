@@ -1,3 +1,11 @@
 node_modules/
 platforms/
 plugins/
+
+# sync-server runtime data (LevelDB) - never commit, recreated on npm start
+sync-server/_*/
+sync-server/pouch*/
+sync-server/madriconnect_shops/
+sync-server/config.json
+sync-server/log.txt
+sync-server/*.log
