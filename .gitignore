@@ -9,3 +9,8 @@ sync-server/madriconnect_shops/
 sync-server/config.json
 sync-server/log.txt
 sync-server/*.log
+
+# release signing secrets - never commit
+*.jks
+*.keystore
+build.json

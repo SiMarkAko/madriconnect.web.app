@@ -1,0 +1,10 @@
+{
+  "android": {
+    "release": {
+      "keystore": "CHANGE_ME/absolute/path/to/madrifinder-release.jks",
+      "storePassword": "CHANGE_ME_STORE_PASSWORD",
+      "alias": "madrifinder",
+      "password": "CHANGE_ME_KEY_PASSWORD"
+    }
+  }
+}

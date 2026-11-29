@@ -1,4 +1,4 @@
-# MadriConnect sync server (CouchDB-compatible)
+# MadriFinder sync server (CouchDB-compatible)
 
 The app is offline-first with PouchDB. Admin changes sync to THIS server,
 guests pull from it. No server = each phone stays local-only.

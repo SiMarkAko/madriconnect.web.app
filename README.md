@@ -1,8 +1,8 @@
-# MadriConnect
+# MadriFinder
 
 **Find Local Services in Madridejos, Cebu, Philippines**
 
-MadriConnect is a mobile directory app that helps residents and visitors of Madridejos quickly find local service providers — mobile repair shops, laptop repair shops, and printing services — all in one app.
+MadriFinder is a mobile directory app that helps residents and visitors of Madridejos quickly find local service providers — mobile repair shops, laptop repair shops, and printing services — all in one app.
 
 Built with **Apache Cordova** for Android.
 
@@ -19,14 +19,19 @@ Built with **Apache Cordova** for Android.
 - **Category Filter** – Mobile Repair / Laptop Repair / Printing Services
 - **Nearby You** – Geolocation-based nearby shops with distance (GPS)
 - **Interactive Map** – Leaflet.js map with shop pins, search, recenter, and legend
-- **Shop Details** – Address, contact, status (Open/Closed), price range, description, directions
+- **Shop Details** – Address, contact, status, price range, description, directions
+- **Opening Hours** – Optional open/close times with overnight support and computed Open now / Closed now badges
+- **Ratings & Reviews** – Star summary and device-local reviews per shop
+- **Share & Report** – Share shop details and report incorrect information
+- **Pull to Refresh** – Pull down on Home to refresh listings and trigger sync
+- **Settings** – Theme, language, storage management, privacy policy, about and developer info
 - **Guest Mode** – Continue without login (browse, search, view map)
 - **Login Roles** – Admin / Guest only
   - Admin can Add, Edit, Delete shops + Set Location (tap-to-drop pin)
   - Guest can browse, search, view map (same as old User role)
-- **Add Shop** – Name, category, barangay, address, phone, status, price, description, GPS coords, image upload or URL
-- **Offline-safe** – CDN fallback warnings for Bootstrap / Leaflet, localStorage mock backend
-- **Bottom Tabs** – Home / Map / Developer pages
+- **Add Shop** – Name, category, barangay, address, phone, status, hours, price, description, GPS coords, image upload or URL
+- **Offline-first** – Bootstrap, Bootstrap Icons, Leaflet and PouchDB are bundled locally; the app works without internet using local data
+- **Bottom Tabs** – Home / Map / Settings pages
 
 ## Tech Stack
 
@@ -58,16 +63,24 @@ Example:
 ## Project Structure
 
 ```
-madriconnect/
-├── index.html          # Main UI (intro, login, home, map, dev, detail, modals)
-├── css/style.css       # App styling
-├── js/
-│   ├── app.js              # Main logic (~3000 lines)
-│   └── unverified-shops.js # Seed / extra data
-├── img/                # Logo, splash, banner, dev photo
-├── config.xml          # Cordova config (id: com.quickconnect.app)
+madrifinder/
+├── www/
+│   ├── index.html          # Main UI (intro, login, home, map, settings, detail, modals)
+│   ├── css/style.css       # App styling
+│   ├── js/
+│   │   ├── app.js              # Main logic
+│   │   ├── auth-config.js      # Demo admin hash
+│   │   ├── sync-config.js      # CouchDB sync endpoint
+│   │   └── unverified-shops.js # Seed / extra data
+│   └── img/                # Logo, splash, shop photos
+├── config.xml              # Cordova config (id: com.madrifinder.app)
 ├── package.json
-└── res/                # Cordova resources
+├── docs/                   # Privacy, Data Safety, release guide
+├── res/
+│   ├── icon/android/       # Launcher + adaptive icon set
+│   ├── screen/             # Splash notes
+│   └── xml/                # Network security config (demo only)
+└── sync-server/            # Demo CouchDB-compatible server
 ```
 
 ## Getting Started
@@ -76,7 +89,7 @@ madriconnect/
 
 - Node.js 18+
 - Java JDK 11 or 17
-- Android Studio + Android SDK (API 33+)
+- Android Studio + Android SDK Platform 36
 - Gradle
 
 ### 1. Install dependencies
@@ -120,9 +133,10 @@ The APK will be at:
 platforms/android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-To make a release APK:
+To make a signed release APK/AAB, follow `docs/RELEASING.md`:
 ```bash
-cordova build android --release
+npm run build-android-release
+# or: cordova build android --release --buildConfig build.json
 ```
 
 ## Demo Accounts
@@ -135,37 +149,45 @@ Hash lives in `www/js/auth-config.js` (`ADMIN_HASH` = SHA-256 of `email:password
 | Admin | Use the admin email + password given during defense/demo |
 | Guest | Continue as Guest button (no login needed) |
 
-> To change credentials, generate a new hash with `node -e "console.log(require('crypto').createHash('sha256').update('email:password'.toLowerCase()).digest('hex'))"` and replace `ADMIN_HASH`, then rebuild the APK.
+> To change credentials, generate a new hash with `node -e "console.log(require('crypto').createHash('sha256').update('email'.toLowerCase()+':'+'password').digest('hex'))"` (email lowercased, password as typed) and replace `ADMIN_HASH`, then rebuild the APK.
 
 ## Configuration
 
 `config.xml` highlights:
 
-- App ID: `com.quickconnect.app`
-- Name: `MadriConnect`
+- App ID: `com.madrifinder.app`
+- Name: `MadriFinder`
 - Orientation: portrait
-- Min SDK: 22, Target/Compile SDK: 36
+- Min SDK: 23, Target/Compile SDK: 36
+- Adaptive launcher icons from `res/icon/android/`
 - Allowed intents: `tel:*`, `sms:*`, `mailto:*`, `geo:*`
 - Map tiles allowed: OpenStreetMap / ArcGIS
 
 ## Permissions (Android)
 
 - Location (GPS_REQUIRED) – for Nearby + Use My Location
-- Internet – for map tiles, fonts, CDN
+- Internet – for map tiles, optional web fonts, geocoding and sync (app UI libraries are bundled locally)
+
+## Privacy & Release
+
+- In-app policy: Settings > Privacy Policy
+- Full policy: `docs/PRIVACY.md`
+- Play Console Data Safety answers: `docs/DATA_SAFETY.md`
+- Signing and release steps: `docs/RELEASING.md`
 
 ## Roadmap / TODO
 
-- [ ] Real backend (Firebase / Supabase) instead of localStorage
-- [ ] Shop ratings & reviews
+- [ ] Real backend (Firebase / Supabase) instead of device-local reviews/reports
+- [ ] Server-side admin authorization
+- [ ] HTTPS sync endpoint and removal of demo cleartext rules
 - [ ] Favorites / bookmarks
-- [ ] Proper app icon set (currently single jpg reused for all densities)
-- [ ] Play Store release build with signing
+- [ ] Play Store listing assets and first signed release
 
 ## Author
 
 **Mark Argie R. Sarraga**
 Madridejos, Cebu, Philippines
-© 2025 MadriConnect
+© 2025 MadriFinder
 
 Made with passion for Madridejos.
 

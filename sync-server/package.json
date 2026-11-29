@@ -1,7 +1,7 @@
 {
-  "name": "madriconnect-sync-server",
+  "name": "madrifinder-sync-server",
   "version": "1.0.0",
-  "description": "CouchDB-compatible sync server for MadriConnect (PouchDB replication + Fauxton UI)",
+  "description": "CouchDB-compatible sync server for MadriFinder (PouchDB replication + Fauxton UI)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js"

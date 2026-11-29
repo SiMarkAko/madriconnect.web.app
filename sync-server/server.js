@@ -1,5 +1,5 @@
 'use strict';
-// MadriConnect sync server — CouchDB-compatible, works with the app's PouchDB.
+// MadriFinder sync server — CouchDB-compatible, works with the app's PouchDB.
 // Run:  cd sync-server | npm install | npm start
 // Then open Fauxton: http://127.0.0.1:5984/_utils
 var express = require('express');

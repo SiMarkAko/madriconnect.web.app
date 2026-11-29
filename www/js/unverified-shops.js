@@ -1,5 +1,5 @@
 /* ============================================================================
-   MadriConnect — UNVERIFIED SHOPS HOLDING FILE
+   MadriFinder — UNVERIFIED SHOPS HOLDING FILE
    ----------------------------------------------------------------------------
    These records were REMOVED from PRELOADED_SHOPS (www/js/app.js) because
    they are NOT yet verified by the project owner. (ID 3 Cloyd restored to

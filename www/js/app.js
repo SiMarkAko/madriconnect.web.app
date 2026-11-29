@@ -159,6 +159,463 @@ function getShopBarangay(shop) {
   return inferBarangayFromAddress(shop.address) || 'Poblacion';
 }
 
+// ============================================================================
+// Device-local extras: opening hours, ratings & reviews, reports, sharing.
+// Reviews and reports are stored in localStorage on this device only — they
+// are NOT synced to CouchDB yet. A real backend is required for shared,
+// tamper-resistant reviews (see README roadmap).
+// ============================================================================
+const QC_KEYS = {
+  reviews: 'qc_reviews',
+  reports: 'qc_reports',
+  device: 'qc_device_id',
+};
+
+function getDeviceId() {
+  try {
+    let id = localStorage.getItem(QC_KEYS.device);
+    if (!id) {
+      id = 'dev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+      localStorage.setItem(QC_KEYS.device, id);
+    }
+    return id;
+  } catch (_) { return 'dev_unknown'; }
+}
+
+function readJsonArray(key) {
+  try {
+    const value = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(value) ? value : [];
+  } catch (_) { return []; }
+}
+
+function writeJsonArray(key, arr) {
+  try { return safeSetItem(key, JSON.stringify(arr)); }
+  catch (_) { return false; }
+}
+
+// ---------- Opening hours ----------
+function parseHHMM(value) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(value || '').trim());
+  if (!m) return null;
+  const h = parseInt(m[1], 10), mi = parseInt(m[2], 10);
+  if (h > 23 || mi > 59) return null;
+  return h * 60 + mi;
+}
+
+function isShopOpenNow(shop) {
+  const open = parseHHMM(shop && shop.openTime);
+  const close = parseHHMM(shop && shop.closeTime);
+  if (open === null || close === null) return null;
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  if (open === close) return true;
+  if (open < close) return cur >= open && cur < close;
+  return cur >= open || cur < close; // overnight (e.g. 20:00–02:00)
+}
+
+function shopStatus(shop) {
+  const open = isShopOpenNow(shop);
+  if (open === null) {
+    if (!shop || !shop.status) return null;
+    return { text: shop.status, cls: shop.status === 'Open' ? 'open' : 'closed' };
+  }
+  return { text: open ? 'Open now' : 'Closed now', cls: open ? 'open' : 'closed' };
+}
+
+function formatHHMM(value) {
+  const mins = parseHHMM(value);
+  if (mins === null) return '';
+  const h24 = Math.floor(mins / 60), m = mins % 60;
+  const ampm = h24 >= 12 ? 'PM' : 'AM';
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return h12 + ':' + String(m).padStart(2, '0') + ' ' + ampm;
+}
+
+function formatShopHours(shop) {
+  const open = formatHHMM(shop && shop.openTime);
+  const close = formatHHMM(shop && shop.closeTime);
+  if (!open || !close) return '';
+  return open + ' – ' + close;
+}
+
+// ---------- Ratings & reviews ----------
+function getReviews(shopId) {
+  const all = readJsonArray(QC_KEYS.reviews);
+  return shopId ? all.filter(r => String(r.shopId) === String(shopId)) : all;
+}
+
+function getMyReview(shopId) {
+  const did = getDeviceId();
+  return getReviews(shopId).find(r => r.deviceId === did) || null;
+}
+
+function getRatingSummary(shopId) {
+  const list = getReviews(shopId);
+  if (!list.length) return { avg: 0, count: 0 };
+  const sum = list.reduce((total, r) => total + (Number(r.rating) || 0), 0);
+  return { avg: Math.round((sum / list.length) * 10) / 10, count: list.length };
+}
+
+function starIcons(rating, max) {
+  max = max || 5;
+  let html = '';
+  for (let i = 1; i <= max; i++) {
+    if (rating >= i) html += '<i class="bi bi-star-fill" aria-hidden="true"></i>';
+    else if (rating >= i - 0.5) html += '<i class="bi bi-star-half" aria-hidden="true"></i>';
+    else html += '<i class="bi bi-star" aria-hidden="true"></i>';
+  }
+  return html;
+}
+
+function formatReviewDate(ts) {
+  try {
+    return new Date(ts).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+  } catch (_) { return ''; }
+}
+
+function saveReview(shopId, rating, name, text) {
+  const all = readJsonArray(QC_KEYS.reviews);
+  const did = getDeviceId();
+  const idx = all.findIndex(r => String(r.shopId) === String(shopId) && r.deviceId === did);
+  const entry = {
+    id: idx !== -1 ? all[idx].id : 'rev_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    shopId: String(shopId),
+    deviceId: did,
+    name: String(name || '').trim().slice(0, 40) || 'Guest',
+    rating: Math.max(1, Math.min(5, Math.round(Number(rating) || 0))),
+    text: String(text || '').trim().slice(0, 500),
+    ts: Date.now(),
+  };
+  if (idx !== -1) all[idx] = entry; else all.push(entry);
+  return writeJsonArray(QC_KEYS.reviews, all);
+}
+
+function deleteReview(id) {
+  const all = readJsonArray(QC_KEYS.reviews).filter(r => r.id !== id);
+  writeJsonArray(QC_KEYS.reviews, all);
+  if (STATE.currentShopId) refreshReviewsCard(STATE.currentShopId);
+  renderShopList();
+  showToast('Review removed.', 'success');
+}
+
+function setReviewRating(n) {
+  STATE.reviewRating = Math.max(1, Math.min(5, Number(n) || 0));
+  document.querySelectorAll('#starInput button').forEach(btn => {
+    const value = Number(btn.getAttribute('data-star'));
+    btn.classList.toggle('active', value <= STATE.reviewRating);
+    btn.setAttribute('aria-pressed', String(value <= STATE.reviewRating));
+  });
+}
+
+function submitReview(event) {
+  if (event) event.preventDefault();
+  const shopId = STATE.currentShopId;
+  if (!shopId) return;
+  const rating = Number(STATE.reviewRating) || 0;
+  if (!rating) { showToast('Please choose a star rating.', 'danger'); return; }
+  const nameEl = document.getElementById('reviewName');
+  const textEl = document.getElementById('reviewText');
+  const ok = saveReview(shopId, rating, nameEl ? nameEl.value : '', textEl ? textEl.value : '');
+  if (!ok) { showToast('Could not save review.', 'danger'); return; }
+  refreshReviewsCard(shopId);
+  renderShopList();
+  showToast('Thanks for your review!', 'success');
+}
+
+function refreshReviewsCard(shopId) {
+  const card = document.getElementById('reviewsCard');
+  if (!card) return;
+  const shop = getShops().find(s => String(s.id) === String(shopId));
+  if (!shop) return;
+  STATE.reviewRating = 0;
+  card.innerHTML = renderReviewsInner(shop);
+}
+
+function renderReviewsInner(shop) {
+  const list = getReviews(shop.id).slice().sort((a, b) => b.ts - a.ts);
+  const summary = getRatingSummary(shop.id);
+  const mine = getMyReview(shop.id);
+  const did = getDeviceId();
+  STATE.reviewRating = mine ? mine.rating : 0;
+
+  const items = list.map(r => {
+    const canDelete = STATE.isAdmin || r.deviceId === did;
+    return `
+      <div class="review-item">
+        <div class="review-head">
+          <span class="review-author">${escapeHtml(r.name || 'Guest')}</span>
+          <span class="review-date">${escapeHtml(formatReviewDate(r.ts))}</span>
+        </div>
+        <div class="rating-stars">${starIcons(Number(r.rating) || 0)}</div>
+        ${r.text ? `<div class="review-text">${escapeHtml(r.text)}</div>` : ''}
+        ${canDelete ? `<button class="review-delete" data-action="delete-review" data-id="${escapeHtml(r.id)}" aria-label="Delete review"><i class="bi bi-trash-fill" aria-hidden="true"></i></button>` : ''}
+      </div>`;
+  }).join('');
+
+  const myRating = mine ? mine.rating : 0;
+  let starButtons = '';
+  for (let i = 1; i <= 5; i++) {
+    starButtons += `<button type="button" class="${myRating >= i ? 'active' : ''}" data-star="${i}" onclick="setReviewRating(${i})" aria-label="${i} star${i > 1 ? 's' : ''}" aria-pressed="${myRating >= i}"><i class="bi bi-star-fill" aria-hidden="true"></i></button>`;
+  }
+
+  return `
+    <div class="detail-info-label"><i class="bi bi-star-fill" aria-hidden="true"></i> Ratings &amp; Reviews (${summary.count})</div>
+    <div class="rating-summary">
+      <div class="rating-score">${summary.count ? summary.avg.toFixed(1) : '—'}</div>
+      <div>
+        <div class="rating-stars">${starIcons(summary.avg)}</div>
+        <div class="rating-count">${summary.count ? summary.count + ' review' + (summary.count > 1 ? 's' : '') : 'No reviews yet'}</div>
+      </div>
+    </div>
+    ${list.length ? `<div class="review-list">${items}</div>` : '<div class="review-empty">Be the first to review this shop.</div>'}
+    <form class="review-form" onsubmit="submitReview(event)">
+      <div class="form-label" style="font-size:12px;font-weight:700;color:var(--text-muted);">${mine ? 'Update your review' : 'Write a review'}</div>
+      <div class="star-input" id="starInput" role="group" aria-label="Your rating">${starButtons}</div>
+      <input type="text" class="form-control mb-2" id="reviewName" maxlength="40" placeholder="Your name (optional)" value="${mine ? escapeHtml(mine.name || '') : ''}" aria-label="Your name" />
+      <textarea class="form-control mb-2" id="reviewText" rows="2" maxlength="500" placeholder="Share your experience..." aria-label="Your review">${mine ? escapeHtml(mine.text || '') : ''}</textarea>
+      <button type="submit" class="btn btn-save w-100"><i class="bi bi-send-fill me-1" aria-hidden="true"></i>${mine ? 'Update review' : 'Post review'}</button>
+    </form>`;
+}
+
+// ---------- Reports (wrong info) ----------
+function getReports() { return readJsonArray(QC_KEYS.reports); }
+
+function openReportModal() {
+  const shop = getShops().find(s => String(s.id) === String(STATE.currentShopId));
+  if (!shop) return;
+  const nameEl = document.getElementById('reportShopName');
+  if (nameEl) nameEl.textContent = shop.name;
+  const reasonEl = document.getElementById('reportReason');
+  const notesEl = document.getElementById('reportNotes');
+  if (reasonEl) reasonEl.value = '';
+  if (notesEl) notesEl.value = '';
+  safeModalShow(document.getElementById('reportModal'));
+}
+
+function submitReport() {
+  const shopId = STATE.currentShopId;
+  const shop = getShops().find(s => String(s.id) === String(shopId));
+  if (!shop) return;
+  const reasonEl = document.getElementById('reportReason');
+  const notesEl = document.getElementById('reportNotes');
+  const reason = reasonEl ? reasonEl.value : '';
+  const notes = notesEl ? notesEl.value.trim().slice(0, 500) : '';
+  if (!reason) { showToast('Please choose what is wrong.', 'danger'); return; }
+
+  const all = getReports();
+  const did = getDeviceId();
+  const idx = all.findIndex(r => String(r.shopId) === String(shopId) && r.deviceId === did && r.status !== 'resolved');
+  const entry = {
+    id: idx !== -1 ? all[idx].id : 'rep_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    shopId: String(shopId),
+    shopName: shop.name,
+    reason: reason,
+    notes: notes,
+    deviceId: did,
+    status: 'open',
+    ts: Date.now(),
+  };
+  if (idx !== -1) all[idx] = entry; else all.push(entry);
+  writeJsonArray(QC_KEYS.reports, all);
+  safeModalHide(document.getElementById('reportModal'));
+  updateReportsBadge();
+  showToast('Report sent. Thank you!', 'success');
+}
+
+function updateReportsBadge() {
+  const btn = document.getElementById('reportsBtn');
+  const badge = document.getElementById('reportsBadge');
+  if (!btn || !badge) return;
+  if (!STATE.isAdmin) { btn.classList.add('d-none'); return; }
+  const count = getReports().filter(r => r.status !== 'resolved').length;
+  btn.classList.remove('d-none');
+  badge.textContent = count > 99 ? '99+' : String(count);
+  badge.classList.toggle('d-none', count === 0);
+  btn.setAttribute('aria-label', count ? 'View shop reports (' + count + ' new)' : 'View shop reports');
+}
+
+function openReportsModal() {
+  if (!STATE.isAdmin) return;
+  renderReportsList();
+  safeModalShow(document.getElementById('reportsModal'));
+}
+
+function renderReportsList() {
+  const listEl = document.getElementById('reportsList');
+  if (!listEl) return;
+  const reports = getReports().slice().sort((a, b) => b.ts - a.ts);
+  if (!reports.length) {
+    listEl.innerHTML = '<div class="report-empty"><i class="bi bi-check2-circle me-1" aria-hidden="true"></i>No reports. Everything looks good.</div>';
+    return;
+  }
+  listEl.innerHTML = reports.map(r => `
+    <div class="report-item">
+      <div class="report-item-head">
+        <span class="report-item-shop">${escapeHtml(r.shopName || 'Unknown shop')}</span>
+        <span class="report-item-time">${escapeHtml(formatReviewDate(r.ts))}</span>
+      </div>
+      <div class="report-item-reason">${escapeHtml(r.reason || 'Report')}</div>
+      ${r.notes ? `<div class="report-item-notes">${escapeHtml(r.notes)}</div>` : ''}
+      <div class="report-item-actions">
+        <button class="report-resolve" data-action="view-report" data-id="${escapeHtml(String(r.shopId || ''))}"><i class="bi bi-eye-fill me-1" aria-hidden="true"></i>View shop</button>
+        <button class="report-resolve" data-action="resolve-report" data-id="${escapeHtml(String(r.id))}"><i class="bi bi-check-lg me-1" aria-hidden="true"></i>Mark resolved</button>
+      </div>
+    </div>`).join('');
+}
+
+function viewReportedShop(shopId) {
+  safeModalHide(document.getElementById('reportsModal'));
+  openDetail(shopId);
+}
+
+function resolveReport(id) {
+  const all = getReports().filter(r => String(r.id) !== String(id));
+  writeJsonArray(QC_KEYS.reports, all);
+  renderReportsList();
+  updateReportsBadge();
+  showToast('Report marked resolved.', 'success');
+}
+
+// ---------- Share ----------
+function shareShop() {
+  const shop = getShops().find(s => String(s.id) === String(STATE.currentShopId));
+  if (!shop) return;
+  const coords = getDisplayCoords(shop);
+  let text = shop.name + '\n' + shop.category + ' · Brgy. ' + getShopBarangay(shop);
+  if (shop.address) text += '\n' + shop.address;
+  if (shop.phone) text += '\n' + shop.phone;
+  if (coords) text += '\nhttps://www.google.com/maps/search/?api=1&query=' + coords.lat + ',' + coords.lng;
+  text += '\n\nShared from MadriFinder';
+
+  if (navigator.share) {
+    navigator.share({ title: shop.name, text: text }).catch(() => {});
+    return;
+  }
+  copyToClipboard(text);
+}
+
+function copyToClipboard(text) {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(
+      () => showToast('Shop details copied.', 'success'),
+      () => fallbackCopy(text)
+    );
+    return;
+  }
+  fallbackCopy(text);
+}
+
+function fallbackCopy(text) {
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.cssText = 'position:fixed;left:-9999px;top:0;';
+    document.body.appendChild(ta);
+    ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    showToast(ok ? 'Shop details copied.' : 'Could not copy.', ok ? 'success' : 'danger');
+  } catch (_) { showToast('Could not share.', 'danger'); }
+}
+
+// ---------- Pull to refresh ----------
+function refreshHome() {
+  // Same real sync check as the top-bar button, without the full-screen spinner.
+  try { refreshBusinessListings({ spinner: false }); } catch (_) {}
+}
+
+function initPullToRefresh() {
+  const pane = document.getElementById('tab-home');
+  const pill = document.getElementById('ptrPill');
+  const textEl = document.getElementById('ptrText');
+  const iconEl = document.getElementById('ptrIcon');
+  if (!pane || !pill || pane._ptrReady) return;
+  pane._ptrReady = true;
+  const THRESHOLD = 64;
+  let startY = 0, dist = 0, tracking = false, busy = false;
+
+  function setPill(d) {
+    pill.style.transform = 'translateY(' + (d - 52) + 'px)';
+    pill.style.opacity = String(Math.max(0, Math.min(1, d / THRESHOLD)));
+  }
+  function resetPill() {
+    pill.style.transform = '';
+    pill.style.opacity = '';
+    pill.classList.remove('loading');
+    if (iconEl) iconEl.className = 'bi bi-arrow-clockwise';
+    if (textEl) textEl.textContent = 'Pull to refresh';
+  }
+
+  pane.addEventListener('touchstart', function (e) {
+    if (busy || pane.scrollTop > 0 || !e.touches || !e.touches.length) { tracking = false; return; }
+    tracking = true;
+    startY = e.touches[0].clientY;
+    dist = 0;
+  }, { passive: true });
+
+  pane.addEventListener('touchmove', function (e) {
+    if (!tracking || busy) return;
+    const dy = e.touches[0].clientY - startY;
+    if (dy <= 0) { dist = 0; resetPill(); return; }
+    dist = Math.min(dy * 0.5, 96);
+    if (dist > 6 && e.cancelable) e.preventDefault();
+    setPill(dist);
+    if (textEl) textEl.textContent = dist >= THRESHOLD ? 'Release to refresh' : 'Pull to refresh';
+  }, { passive: false });
+
+  pane.addEventListener('touchend', function () {
+    if (!tracking) return;
+    tracking = false;
+    if (busy) return;
+    if (dist >= THRESHOLD) {
+      busy = true;
+      pill.classList.add('loading');
+      if (iconEl) iconEl.className = 'bi bi-arrow-repeat';
+      if (textEl) textEl.textContent = 'Refreshing…';
+      setPill(THRESHOLD);
+      setTimeout(function () {
+        try { refreshHome(); } catch (_) {}
+        busy = false;
+        resetPill();
+      }, 450);
+    } else {
+      resetPill();
+    }
+    dist = 0;
+  });
+}
+
+// Delegated click handling for dynamically rendered review/report buttons.
+function initDelegatedActions() {
+  const detail = document.getElementById('detailContent');
+  if (detail && !detail._delegated) {
+    detail._delegated = true;
+    detail.addEventListener('click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+      const id = btn.getAttribute('data-id') || '';
+      if (action === 'delete-review') deleteReview(id);
+      else if (action === 'share-shop') shareShop();
+      else if (action === 'report-shop') openReportModal();
+    });
+  }
+  const reports = document.getElementById('reportsList');
+  if (reports && !reports._delegated) {
+    reports._delegated = true;
+    reports.addEventListener('click', function (e) {
+      const btn = e.target.closest ? e.target.closest('[data-action]') : null;
+      if (!btn) return;
+      const action = btn.getAttribute('data-action');
+      const id = btn.getAttribute('data-id') || '';
+      if (action === 'view-report') viewReportedShop(id);
+      else if (action === 'resolve-report') resolveReport(id);
+    });
+  }
+}
+
 const PRELOADED_SHOPS = [
   {"id":"1","name":"Soll Tech Cellphone and Accessories Shop","category":"Mobile Repair","municipality":"Madridejos","barangay":"Poblacion","address":"J.D. Villacarlos St., Poblacion, Madridejos, Cebu","plusCode":"7PWJ+8G","lat":"11.295789","lng":"123.731388","latlngSource":"listing","status":"Open","description":"Mobile phone repair, screen replacement, battery and accessories.","image":"img/shops/Soll Tech Cellphone and Accessories Shop.jpg","price":"₱150–₱800","phone":"09481764999","isPreloaded":true},
   {"id":"2","name":"MOBILECARE","category":"Mobile Repair","municipality":"Madridejos","barangay":"Poblacion","address":"T. Alonzo St., Poblacion, Madridejos, Cebu","lat":"11.293291","lng":"123.731363","latlngSource":"listing","status":"Open","description":"Cellphone repair, unlocking, charging port and water damage services.","image":"img/shops/MOBILECARE.jpg","price":"₱200–₱900","phone":"09054407252","isPreloaded":true},
@@ -189,12 +646,17 @@ function onDeviceReady() {
       StatusBar.overlaysWebView(true);
       StatusBar.backgroundColorByHexString('#FFFFFF');
       StatusBar.styleDefault();
+      try { applyTheme(document.body.classList.contains('dark-mode')); } catch (_) {}
     }
   } catch (_) {}
   document.addEventListener('resume', () => {
     document.body.style.position = '';
     document.body.style.width = '';
     window.scrollTo(0, 0);
+    document.getElementById('loadingSpinner')?.classList.add('d-none');
+    setTimeout(function () {
+      try { refreshBusinessListings({ spinner: false, toast: false }); } catch (_) {}
+    }, 1200);
   }, false);
   init();
 }
@@ -224,7 +686,11 @@ function onBackButton(e) {
   const fallbackModal = Array.from(document.querySelectorAll('.modal')).find(m => m.style.display === 'block');
   if (fallbackModal) { safeModalHide(fallbackModal); return; }
 
-  // 3. Screen-specific back
+  // 3. Settings info pages (full-screen) - back to main/settings
+  const infoScreen = Array.from(document.querySelectorAll('.screen.info-screen')).find(s => s.classList.contains('active'));
+  if (infoScreen) { closeInfoPage(); return; }
+
+  // 4. Screen-specific back
   const detailActive = document.getElementById('screen-detail')?.classList.contains('active');
   if (detailActive) { closeDetail(); return; }
 
@@ -275,12 +741,22 @@ function init() {
     initStorage();
   } catch(e) { console.error('init failed:', e); }
   try { renderBarangayChips(); } catch(e) {}
+  try { initSettings(); } catch(e) { console.warn('Settings init skipped:', e); }
   try { restoreSession(); } catch(e) { console.error('restoreSession failed:', e); try { showScreen('screen-intro'); } catch(_){} }
   try { requestUserLocation(); } catch(e) {}
   try { playBoot(); } catch(e) {}
+  try { initDelegatedActions(); } catch(e) {}
+  try { initPullToRefresh(); } catch(e) {}
+  try { updateReportsBadge(); } catch(e) {}
   // Offline-first sync: local PouchDB mirrors localStorage, replicates to
   // CouchDB when online (see js/sync-config.js + js/db-sync.js).
   try { if (typeof PouchSync !== 'undefined') PouchSync.init(); } catch(e) { console.warn('Sync init skipped:', e); }
+  document.addEventListener('online', function () {
+    document.getElementById('loadingSpinner')?.classList.add('d-none');
+    setTimeout(function () {
+      try { refreshBusinessListings({ spinner: false, toast: false }); } catch (_) {}
+    }, 1500);
+  }, false);
   // Fallback: if for any reason no screen is active after boot finishes, force intro
   // (must fire after playBoot's 2.5s + 0.6s fade so it never cuts the splash early)
   setTimeout(() => {
@@ -512,6 +988,8 @@ window.addEventListener('resize', () => {
     if (_brgyTier === null) { _brgyTier = tier; return; }
     if (tier !== _brgyTier) { _brgyTier = tier; renderBarangayChips(); }
   } catch(_) {}
+  // Keep Leaflet sized correctly after rotation / window resize.
+  try { if (STATE.map) STATE.map.invalidateSize(); } catch(_) {}
 });
 
 function toggleBarangayMore(e) {
@@ -751,6 +1229,7 @@ function enterMain() {
   const fab = document.getElementById('fabAdd');
   if (STATE.isAdmin) fab.classList.remove('d-none');
   else fab.classList.add('d-none');
+  updateReportsBadge();
 
   renderBarangayChips();
   switchTab('home');
@@ -781,6 +1260,9 @@ function doLogout() {
   try { NAV.epoch = (NAV.epoch || 0) + 1; NAV.dest = null; NAV.lastPos = null; } catch(_) {}
   // Clear saved session so next open shows the intro screen
   localStorage.removeItem('qc_session');
+  // Back to guest: pull-only sync instead of admin push+pull.
+  try { if (typeof PouchSync !== 'undefined') PouchSync.refreshRole(); } catch(_) {}
+  try { updateReportsBadge(); } catch(_) {}
   showScreen('screen-intro');
 }
 
@@ -932,8 +1414,13 @@ function buildShopCard(s, i) {
     </div>` : '';
 
   // Never render empty fields — omit instead of showing dominant empty boxes
-  const statusBadge = s.status
-    ? `<span class="status-badge ${s.status === 'Open' ? 'open' : 'closed'}">${escapeHtml(s.status)}</span>`
+  const st = shopStatus(s);
+  const statusBadge = st
+    ? `<span class="status-badge ${st.cls}">${escapeHtml(st.text)}</span>`
+    : '';
+  const rating = getRatingSummary(s.id);
+  const ratingTag = rating.count
+    ? `<span class="meta-tag rating"><i class="bi bi-star-fill" aria-hidden="true"></i> ${rating.avg.toFixed(1)} <span style="opacity:.7">(${rating.count})</span></span>`
     : '';
 
   const locText = s.address || (s.municipality ? s.municipality + ', Cebu' : '');
@@ -960,6 +1447,7 @@ function buildShopCard(s, i) {
           <span class="meta-tag muni">
             <i class="bi bi-geo-alt-fill"></i> Brgy. ${escapeHtml(getShopBarangay(s))}
           </span>
+          ${ratingTag}
         </div>
         <div class="shop-card-addr"><i class="bi bi-geo-alt-fill"></i> ${escapeHtml(locText)}</div>
         ${phoneHtml}
@@ -1121,6 +1609,18 @@ function openDetail(id) {
        </button>`
     : '';
 
+  const st = shopStatus(shop);
+  const hoursText = formatShopHours(shop);
+  const hoursHtml = `
+      <div class="detail-info-card">
+        <div class="detail-info-label"><i class="bi bi-clock-fill" aria-hidden="true"></i> Hours</div>
+        <div class="detail-hours-row">
+          <span class="detail-hours-text">${hoursText ? escapeHtml(hoursText) : 'Hours not set'}</span>
+          ${st ? `<span class="status-badge ${st.cls}">${escapeHtml(st.text)}</span>` : ''}
+        </div>
+        ${hoursText ? '' : '<div class="detail-hours-muted">Contact the shop to confirm opening hours.</div>'}
+      </div>`;
+
   const html = `
     <div class="detail-image ${shop.image ? 'has-image' : ''}">${imgHtml}</div>
     ${adminBarHtml}
@@ -1133,27 +1633,31 @@ function openDetail(id) {
         <span class="meta-tag muni">
           <i class="bi bi-geo-alt-fill"></i> Brgy. ${escapeHtml(getShopBarangay(shop))} · ${escapeHtml(shop.municipality)}
         </span>
-        ${shop.status ? `<span class="status-badge ${shop.status === 'Open' ? 'open' : 'closed'} ms-1">${escapeHtml(shop.status)}</span>` : ''}
+        ${st ? `<span class="status-badge ${st.cls} ms-1">${escapeHtml(st.text)}</span>` : ''}
       </div>
 
       <div class="detail-price-card">
-        <i class="bi bi-tag-fill"></i>
+        <i class="bi bi-tag-fill" aria-hidden="true"></i>
         <div>
           <div class="label">Price Range</div>
           <div class="value">${escapeHtml(shop.price || 'Contact for pricing')}</div>
         </div>
       </div>
 
+      ${hoursHtml}
+
       ${phoneHtml}
 
       ${shop.description ? `
       <div class="detail-info-card">
-        <div class="detail-info-label"><i class="bi bi-info-circle-fill"></i> About this Shop</div>
+        <div class="detail-info-label"><i class="bi bi-info-circle-fill" aria-hidden="true"></i> About this Shop</div>
         <div class="detail-info-text">${escapeHtml(shop.description)}</div>
       </div>` : ''}
 
+      <div class="detail-info-card" id="reviewsCard">${renderReviewsInner(shop)}</div>
+
       <div class="detail-info-card">
-        <div class="detail-info-label"><i class="bi bi-geo-alt-fill"></i> Location</div>
+        <div class="detail-info-label"><i class="bi bi-geo-alt-fill" aria-hidden="true"></i> Location</div>
         <div class="detail-map-row">
           <i class="bi bi-pin-map-fill" style="color:var(--primary);font-size:18px"></i>
           <span>${shop.address ? escapeHtml(shop.address) : escapeHtml(shop.municipality) + ', Cebu'}${navCoords ? `<br/><small style="font-size:11px;color:var(--text-muted)">${shop.latlngSource === 'manual' ? `<span class="pick-saved-tag">Manually placed on map</span>` : navCoords.exact ? 'Exact coordinates available' : 'Address-based location (geocoded)'}</small>` : '<br/><small style="font-size:11px;color:var(--text-muted)">Coordinates not available</small>'}</span>
@@ -1161,6 +1665,11 @@ function openDetail(id) {
       </div>
 
       ${navButton}
+
+      <div class="detail-action-row">
+        <button class="btn-detail-ghost" data-action="share-shop"><i class="bi bi-share-fill" aria-hidden="true"></i> Share</button>
+        <button class="btn-detail-ghost btn-detail-report" data-action="report-shop"><i class="bi bi-flag-fill" aria-hidden="true"></i> Report info</button>
+      </div>
     </div>
   `;
 
@@ -2625,6 +3134,10 @@ function openAddShop() {
   document.getElementById('shopAddress').value = '';
   document.getElementById('shopPhone').value = '';
   document.getElementById('shopStatus').value = 'Open';
+  const openTimeA = document.getElementById('shopOpenTime');
+  const closeTimeA = document.getElementById('shopCloseTime');
+  if (openTimeA) openTimeA.value = '';
+  if (closeTimeA) closeTimeA.value = '';
   document.getElementById('shopPrice').value = '';
   document.getElementById('shopDesc').value = '';
   document.getElementById('shopLat').value = '';
@@ -2666,6 +3179,10 @@ function editCurrentShop() {
   document.getElementById('shopAddress').value           = shop.address || '';
   document.getElementById('shopPhone').value             = shop.phone || '';
   document.getElementById('shopStatus').value            = shop.status || 'Open';
+  const openTimeE = document.getElementById('shopOpenTime');
+  const closeTimeE = document.getElementById('shopCloseTime');
+  if (openTimeE) openTimeE.value = shop.openTime || '';
+  if (closeTimeE) closeTimeE.value = shop.closeTime || '';
   document.getElementById('shopPrice').value             = shop.price || '';
   document.getElementById('shopDesc').value              = shop.description || '';
   document.getElementById('shopLat').value               = latVal;
@@ -2708,6 +3225,14 @@ function saveShop() {
   const addr  = document.getElementById('shopAddress').value.trim();
   const phone = document.getElementById('shopPhone').value.trim();
   const stat  = document.getElementById('shopStatus').value;
+  const openTimeEl = document.getElementById('shopOpenTime');
+  const closeTimeEl = document.getElementById('shopCloseTime');
+  const openTime = openTimeEl ? openTimeEl.value : '';
+  const closeTime = closeTimeEl ? closeTimeEl.value : '';
+  if ((openTime && !closeTime) || (!openTime && closeTime)) {
+    showToast('Set both opening and closing time, or leave both empty.', 'danger');
+    return;
+  }
   const price = document.getElementById('shopPrice').value.trim();
   const desc  = document.getElementById('shopDesc').value.trim();
   const latRaw = document.getElementById('shopLat').value.trim();
@@ -2740,7 +3265,7 @@ function saveShop() {
     // EDIT existing shop
     const idx = shops.findIndex(s => s.id === id);
     if (idx !== -1) {
-      shops[idx] = { ...shops[idx], name, category: cat, municipality: muni, barangay: brgy, address: addr, status: stat, price, description: desc, lat, lng, image, phone };
+      shops[idx] = { ...shops[idx], name, category: cat, municipality: muni, barangay: brgy, address: addr, status: stat, openTime, closeTime, price, description: desc, lat, lng, image, phone };
     } else {
       showToast('Shop not found. Could not update.', 'danger');
       return;
@@ -2748,7 +3273,7 @@ function saveShop() {
   } else {
     // ADD new shop — generate a unique ID using timestamp + random suffix
     const newId = String(Date.now()) + '_' + Math.random().toString(36).slice(2, 7);
-    shops.push({ id: newId, name, category: cat, municipality: muni, barangay: brgy, address: addr, status: stat, price, description: desc, lat, lng, image, phone });
+    shops.push({ id: newId, name, category: cat, municipality: muni, barangay: brgy, address: addr, status: stat, openTime, closeTime, price, description: desc, lat, lng, image, phone });
   }
 
   const saved = saveShops(shops);
@@ -2969,8 +3494,8 @@ function showToast(msg, type = 'primary') {
 
 function showSpinner(show) {
   const el = document.getElementById('loadingSpinner');
-  if (show) el.classList.remove('d-none');
-  else el.classList.add('d-none');
+  if (!el) return;
+  el.classList.toggle('d-none', !show);
 }
 
 function getCatIcon(cat) {
@@ -3059,3 +3584,274 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 });
+/* ============================================================ SETTINGS */
+const APP_VERSION = '1.0.0';
+const SETTINGS_KEYS = { theme: 'qc_theme', language: 'qc_language' };
+
+const SETTINGS_I18N = {
+  en: {
+    'nav.home': 'Home',
+    'nav.map': 'Map',
+    'nav.settings': 'Settings',
+    'settings.title': 'Settings',
+    'settings.subtitle': 'Manage your MadriFinder experience',
+    'settings.preferences': 'Preferences',
+    'settings.darkMode': 'Dark Mode',
+    'settings.darkModeSub': 'Switch between light and dark themes',
+    'settings.language': 'Language',
+    'settings.languageSub': 'English / Filipino / Cebuano',
+    'settings.application': 'Application',
+    'settings.refresh': 'Refresh Business Listings',
+    'settings.refreshSub': 'Reload locally available shop information',
+    'settings.storage': 'Storage Management',
+    'settings.storageSub': 'View locally stored application data',
+    'settings.privacy': 'Privacy Policy',
+    'settings.privacySub': 'Learn how your data is handled',
+    'settings.about': 'About',
+    'settings.aboutApp': 'About MadriFinder',
+    'settings.aboutAppSub': 'Application information and version',
+    'settings.developer': 'Developer Information',
+    'settings.developerSub': 'Credits, development team and contact',
+  },
+  fil: {
+    'nav.home': 'Home',
+    'nav.map': 'Mapa',
+    'nav.settings': 'Mga Setting',
+    'settings.title': 'Mga Setting',
+    'settings.subtitle': 'Pamahalaan ang iyong karanasan sa MadriFinder',
+    'settings.preferences': 'Mga Kagustuhan',
+    'settings.darkMode': 'Madilim na Tema',
+    'settings.darkModeSub': 'Lumipat sa maliwanag o madilim na tema',
+    'settings.language': 'Wika',
+    'settings.languageSub': 'English / Filipino / Cebuano',
+    'settings.application': 'Aplikasyon',
+    'settings.refresh': 'I-refresh ang Talaan ng Negosyo',
+    'settings.refreshSub': 'I-reload ang lokal na impormasyon ng mga tindahan',
+    'settings.storage': 'Pamamahala ng Storage',
+    'settings.storageSub': 'Tingnan ang lokal na nakaimbak na data',
+    'settings.privacy': 'Patakaran sa Privacy',
+    'settings.privacySub': 'Alamin kung paano pinoproseso ang iyong data',
+    'settings.about': 'Tungkol',
+    'settings.aboutApp': 'Tungkol sa MadriFinder',
+    'settings.aboutAppSub': 'Impormasyon at bersyon ng aplikasyon',
+    'settings.developer': 'Impormasyon ng Developer',
+    'settings.developerSub': 'Mga credit, development team at contact',
+  },
+  ceb: {
+    'nav.home': 'Home',
+    'nav.map': 'Mapa',
+    'nav.settings': 'Mga Setting',
+    'settings.title': 'Mga Setting',
+    'settings.subtitle': 'Dumala ang imong kasinatian sa MadriFinder',
+    'settings.preferences': 'Mga Gusto',
+    'settings.darkMode': 'Ngitngit nga Tema',
+    'settings.darkModeSub': 'Pagbalhin tali sa hayag ug ngitngit nga tema',
+    'settings.language': 'Pinulongan',
+    'settings.languageSub': 'English / Filipino / Cebuano',
+    'settings.application': 'Aplikasyon',
+    'settings.refresh': 'I-refresh ang mga Listing',
+    'settings.refreshSub': 'I-reload ang lokal nga impormasyon sa mga tindahan',
+    'settings.storage': 'Pagdumala sa Storage',
+    'settings.storageSub': 'Tan-awa ang lokal nga gitipigan nga data',
+    'settings.privacy': 'Patakaran sa Privacy',
+    'settings.privacySub': 'Mahibal-an kung giunsa pagdumala ang imong data',
+    'settings.about': 'Mahitungod',
+    'settings.aboutApp': 'Mahitungod sa MadriFinder',
+    'settings.aboutAppSub': 'Impormasyon ug bersyon sa aplikasyon',
+    'settings.developer': 'Impormasyon sa Developer',
+    'settings.developerSub': 'Mga credit, development team ug contact',
+  },
+};
+
+function initSettings() {
+  let theme = 'light';
+  try { theme = localStorage.getItem(SETTINGS_KEYS.theme) || 'light'; } catch (_) {}
+  applyTheme(theme === 'dark');
+
+  let lang = 'en';
+  try { lang = localStorage.getItem(SETTINGS_KEYS.language) || 'en'; } catch (_) {}
+  if (!SETTINGS_I18N[lang]) lang = 'en';
+  const sel = document.getElementById('languageSelect');
+  if (sel) sel.value = lang;
+  applyLanguage(lang);
+
+  const version = 'v' + APP_VERSION;
+  const sv = document.getElementById('settingsVersion');
+  if (sv) sv.textContent = version;
+  const av = document.getElementById('aboutVersion');
+  if (av) av.textContent = 'Version ' + APP_VERSION;
+}
+
+function applyTheme(isDark) {
+  document.documentElement.classList.toggle('dark-mode', !!isDark);
+  document.body.classList.toggle('dark-mode', !!isDark);
+  const toggle = document.getElementById('darkModeToggle');
+  if (toggle) toggle.checked = !!isDark;
+  try {
+    if (window.StatusBar) {
+      StatusBar.backgroundColorByHexString(isDark ? '#0B1220' : '#FFFFFF');
+      if (isDark && StatusBar.styleLightContent) StatusBar.styleLightContent();
+      else if (!isDark && StatusBar.styleDefault) StatusBar.styleDefault();
+    }
+  } catch (_) {}
+}
+
+function setDarkMode(on) {
+  try { localStorage.setItem(SETTINGS_KEYS.theme, on ? 'dark' : 'light'); } catch (_) {}
+  applyTheme(on);
+  showToast(on ? 'Dark mode enabled' : 'Light mode enabled', 'primary');
+}
+
+function setLanguage(lang) {
+  if (!SETTINGS_I18N[lang]) lang = 'en';
+  try { localStorage.setItem(SETTINGS_KEYS.language, lang); } catch (_) {}
+  applyLanguage(lang);
+  const names = { en: 'English', fil: 'Filipino', ceb: 'Cebuano' };
+  showToast('Language set to ' + names[lang], 'success');
+}
+
+function applyLanguage(lang) {
+  const dict = SETTINGS_I18N[lang] || SETTINGS_I18N.en;
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (dict[key]) el.textContent = dict[key];
+  });
+  document.documentElement.lang = lang;
+}
+
+function refreshBusinessListings(opts) {
+  opts = opts || {};
+  const useSpinner = opts.spinner !== false;
+  if (useSpinner) showSpinner(true);
+
+  try {
+    renderBarangayChips();
+    renderShopList();
+    if (STATE.mapInitialized) refreshMapMarkers();
+  } catch (e) {
+    console.warn('Refresh listings failed:', e);
+  }
+
+  function done() { if (useSpinner) showSpinner(false); }
+
+  if (typeof PouchSync === 'undefined' || typeof PouchSync.refreshNow !== 'function') {
+    done();
+    if (opts.toast !== false) showToast('Showing saved shops - ' + getShops().length + ' shops', 'primary');
+    return Promise.resolve();
+  }
+
+  // refreshNow() waits for the one-shot replication instead of just
+  // announcing success, so the message matches what really happened.
+  return PouchSync.refreshNow().then(function (res) {
+    done();
+    if (opts.toast === false) return;
+    if (res.reason === 'offline') showToast('No internet connection - showing saved shops', 'danger');
+    else if (res.reason === 'unavailable') showToast('Update server unavailable - showing saved shops', 'info');
+    else if (!res.ok || res.reason === 'error') showToast('Could not check for updates', 'danger');
+    else if (res.added > 0) showToast(res.added + ' new shop' + (res.added === 1 ? '' : 's') + ' loaded', 'success');
+    else if (res.changed > 0) showToast(res.changed + ' shop' + (res.changed === 1 ? '' : 's') + ' updated', 'success');
+    else showToast('You are up to date', 'success');
+  }).catch(function () {
+    done();
+    if (opts.toast !== false) showToast('Could not check for updates', 'danger');
+  });
+}
+
+function formatBytes(bytes) {
+  const n = Number(bytes) || 0;
+  if (n < 1024) return n + ' B';
+  const units = ['KB', 'MB', 'GB'];
+  let value = n / 1024;
+  let i = 0;
+  while (value >= 1024 && i < units.length - 1) { value /= 1024; i++; }
+  return (value >= 10 ? Math.round(value) : value.toFixed(1)) + ' ' + units[i];
+}
+
+function storageEntrySize(key, value) {
+  try { return new Blob([value]).size; } catch (_) { return (key.length + String(value).length) * 2; }
+}
+
+function openStorageManager() {
+  renderStorageUsage();
+  showScreen('screen-storage');
+}
+
+function renderStorageUsage() {
+  const details = document.getElementById('storageDetails');
+  if (!details) return;
+  let total = 0;
+  const rows = [];
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      const value = localStorage.getItem(key) || '';
+      const size = storageEntrySize(key, value);
+      total += size;
+      rows.push({ key: key, size: size });
+    }
+  } catch (_) {}
+  rows.sort((a, b) => b.size - a.size);
+
+  const totalEl = document.getElementById('storageUsedTotal');
+  const shopEl = document.getElementById('storageShopCount');
+  if (totalEl) totalEl.textContent = formatBytes(total);
+  if (shopEl) shopEl.textContent = String(getShops().length);
+
+  const labels = {
+    qc_shops: 'Shop listings',
+    qc_session: 'Login session',
+    qc_version: 'Data version',
+    qc_theme: 'Theme preference',
+    qc_language: 'Language preference',
+    qc_reports: 'Submitted reports',
+    qc_reviews: 'Shop reviews',
+    qc_device_id: 'Device identifier',
+    qc_geocoded_shops: 'Geocode cache',
+  };
+
+  details.innerHTML = rows.length
+    ? rows.map(r => `
+      <div class="storage-item">
+        <div class="storage-item-main">
+          <div class="storage-item-name">${escapeHtml(labels[r.key] || r.key)}</div>
+          <div class="storage-item-key">${escapeHtml(r.key)}</div>
+        </div>
+        <div class="storage-item-size">${formatBytes(r.size)}</div>
+      </div>`).join('')
+    : '<div class="storage-empty">No local data stored yet.</div>';
+
+  const note = document.getElementById('storageNote');
+  if (note) {
+    note.innerHTML = '<i class="bi bi-info-circle me-1"></i>Clearing the cache removes saved reports, reviews and geocode cache. Shop listings and your login are kept.';
+  }
+}
+
+function clearAppCache() {
+  const keys = ['qc_reports', 'qc_reviews', 'qc_geocoded_shops'];
+  let removed = 0;
+  keys.forEach(k => {
+    try {
+      if (localStorage.getItem(k) !== null) { localStorage.removeItem(k); removed++; }
+    } catch (_) {}
+  });
+  renderStorageUsage();
+  showToast(removed ? 'Cache cleared · ' + removed + ' item' + (removed > 1 ? 's' : '') : 'Nothing to clear', removed ? 'success' : 'primary');
+}
+
+function openAboutApp() {
+  showScreen('screen-about');
+}
+
+function openPrivacyPolicy() {
+  showScreen('screen-privacy');
+}
+
+function openDeveloperInfo() {
+  const count = document.getElementById('devShopCount');
+  if (count) count.textContent = String(getShops().length);
+  showScreen('screen-developer');
+}
+
+function closeInfoPage() {
+  showScreen('screen-main');
+}

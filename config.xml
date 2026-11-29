@@ -1,16 +1,16 @@
 <?xml version='1.0' encoding='utf-8'?>
-<widget id="com.quickconnect.app" version="1.0.0"
+<widget id="com.madrifinder.app" version="1.0.0"
   xmlns="http://www.w3.org/ns/widgets"
   xmlns:cdv="http://cordova.apache.org/ns/1.0"
   xmlns:android="http://schemas.android.com/apk/res/android">
 
-  <name>MadriConnect</name>
-  <description>Find Local Services in Madridejos</description>
-  <author email="batak@gmail.com" href="">Mark Argie R. Sarraga</author>
+  <name>MadriFinder</name>
+  <description>MadriFinder - find local repair and printing services in Madridejos, Cebu</description>
+  <author>Mark Argie R. Sarraga</author>
 
   <content src="index.html" />
 
-  <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" />
+  <icon src="res/icon/android/playstore.png" />
 
   <access origin="*" />
   <allow-intent href="http://*/*" />
@@ -31,22 +31,29 @@
       <application android:networkSecurityConfig="@xml/network_security_config" android:usesCleartextTraffic="true" />
     </edit-config>
     <resource-file src="res/xml/network_security_config.xml" target="app/src/main/res/xml/network_security_config.xml" />
+    <!-- Navy WebView/splash background on every API level (Cordova defaults to white). -->
+    <resource-file src="res/xml/cdv_colors_navy.xml" target="app/src/main/res/values/cdv_colors.xml" />
+    <resource-file src="res/xml/cdv_colors_navy.xml" target="app/src/main/res/values-night/cdv_colors.xml" />
+    <resource-file src="res/xml/cdv_colors_navy.xml" target="app/src/main/res/values-v34/cdv_colors.xml" />
+    <resource-file src="res/xml/cdv_colors_navy.xml" target="app/src/main/res/values-night-v34/cdv_colors.xml" />
 
-    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="mdpi" />
-    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="hdpi" />
-    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xhdpi" />
-    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xxhdpi" />
-    <icon src="www/img/242c7eea-5047-4a8e-87e2-6553c88561f6.jpg" density="xxxhdpi" />
+    <icon src="res/icon/android/ldpi.png" background="res/icon/android/ldpi-background.png" foreground="res/icon/android/ldpi-foreground.png" monochrome="res/icon/android/ldpi-monochrome.png" density="ldpi" />
+    <icon src="res/icon/android/mdpi.png" background="res/icon/android/mdpi-background.png" foreground="res/icon/android/mdpi-foreground.png" monochrome="res/icon/android/mdpi-monochrome.png" density="mdpi" />
+    <icon src="res/icon/android/hdpi.png" background="res/icon/android/hdpi-background.png" foreground="res/icon/android/hdpi-foreground.png" monochrome="res/icon/android/hdpi-monochrome.png" density="hdpi" />
+    <icon src="res/icon/android/xhdpi.png" background="res/icon/android/xhdpi-background.png" foreground="res/icon/android/xhdpi-foreground.png" monochrome="res/icon/android/xhdpi-monochrome.png" density="xhdpi" />
+    <icon src="res/icon/android/xxhdpi.png" background="res/icon/android/xxhdpi-background.png" foreground="res/icon/android/xxhdpi-foreground.png" monochrome="res/icon/android/xxhdpi-monochrome.png" density="xxhdpi" />
+    <icon src="res/icon/android/xxxhdpi.png" background="res/icon/android/xxxhdpi-background.png" foreground="res/icon/android/xxxhdpi-foreground.png" monochrome="res/icon/android/xxxhdpi-monochrome.png" density="xxxhdpi" />
 
-    <preference name="android-minSdkVersion" value="22" />
+    <preference name="android-minSdkVersion" value="23" />
     <preference name="android-targetSdkVersion" value="36" />
     <preference name="android-compileSdkVersion" value="36" />
 
+    <!-- Native splash is intentionally blank navy: the branded splash is the
+         HTML boot overlay, so there is no second (Cordova) logo flash. -->
     <preference name="AndroidWindowSplashScreenBackground" value="#0B1B3D" />
-    <preference name="AndroidWindowSplashScreenAnimatedIcon" value="www/img/splash-native.png" />
+    <preference name="AndroidWindowSplashScreenAnimatedIcon" value="www/img/splash-blank.png" />
     <preference name="AndroidWindowSplashScreenIconBackgroundColor" value="#0B1B3D" />
     <preference name="AndroidWindowSplashScreenAnimationDuration" value="0" />
-    <preference name="AndroidWindowSplashScreenDuration" value="0" />
   </platform>
 
   <plugin name="cordova-plugin-geolocation" spec="^5.0.0" />
@@ -60,6 +67,6 @@
   <preference name="StatusBarStyle" value="default" />
   <preference name="orientation" value="portrait" />
   <preference name="Fullscreen" value="false" />
-  <preference name="BackgroundColor" value="0xFF0B1B3D" />
+  <preference name="BackgroundColor" value="#0B1B3D" />
 
 </widget>

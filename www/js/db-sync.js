@@ -1,6 +1,6 @@
 'use strict';
 /* ============================================================================
-   MadriConnect — offline-first PouchDB sync layer.
+   MadriFinder — offline-first PouchDB sync layer.
    Pattern from hollyschinsky/PouchDB-Sample, adapted to this app:
      LOCAL PouchDB ('madriconnect_shops')  <->  REMOTE CouchDB (SYNC_CONFIG)
    UI keeps calling getShops()/saveShops() synchronously (localStorage mirror),
@@ -13,8 +13,9 @@ var PouchSync = (function () {
   var localDb = null;
   var remoteDb = null;
   var handler = null;
+  var statusWatch = null;
   var started = false;
-  var status = 'local'; // local | syncing | live | paused | offline | error
+  var status = 'local'; // local | syncing | live | paused | offline | unavailable | error
   var listeners = [];
 
   function cfg() {
@@ -30,14 +31,15 @@ var PouchSync = (function () {
       var el = document.getElementById('syncDot');
       if (el) {
         el.className = 'sync-dot sync-' + s;
-        el.title = 'Sync: ' + s;
+        el.title = 'Sync: ' + s + ' · Tap to refresh';
         var lbl = document.getElementById('syncLabel');
         if (lbl) {
           lbl.textContent =
             s === 'live' ? 'Synced' :
             s === 'syncing' ? 'Syncing…' :
-            s === 'paused' ? 'Paused' :
-            s === 'offline' ? 'Offline' :
+            s === 'paused' ? 'Up to date' :
+            s === 'offline' ? 'No internet connection' :
+            s === 'unavailable' ? 'Server unavailable' :
             s === 'error' ? 'Sync error' : 'Local';
         }
       }
@@ -46,6 +48,120 @@ var PouchSync = (function () {
   }
 
   function onStatus(fn) { if (typeof fn === 'function') listeners.push(fn); }
+
+  // navigator.onLine is often true on a Wi-Fi network with no actual internet,
+  // so confirm the sync server is reachable before showing "Paused".
+  var probeAt = 0;
+  var probeOk = null;
+  function isReachable() {
+    var now = Date.now();
+    if (probeOk !== null && now - probeAt < 8000) return Promise.resolve(probeOk);
+    var c = cfg();
+    if (!c.remoteUrl || typeof fetch !== 'function' || typeof AbortController === 'undefined') {
+      probeAt = now;
+      probeOk = navigator.onLine !== false;
+      return Promise.resolve(probeOk);
+    }
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { try { ctrl.abort(); } catch (_) {} }, 4000);
+    return fetch(c.remoteUrl, { mode: 'no-cors', cache: 'no-store', signal: ctrl.signal })
+      .then(function () { clearTimeout(timer); probeAt = Date.now(); probeOk = true; return true; })
+      .catch(function () { clearTimeout(timer); probeAt = Date.now(); probeOk = false; return false; });
+  }
+
+  // Device network state only. A reachable device can still have no sync
+  // server (e.g. the demo laptop is off) — that is NOT "no internet".
+  function isOnline() {
+    try { return navigator.onLine !== false; } catch (_) { return true; }
+  }
+
+  function snapshotMirror() {
+    var out = {};
+    readLocalMirror().forEach(function (s) { out[String(s.id)] = JSON.stringify(s); });
+    return out;
+  }
+
+  // One-shot check used by the top-bar refresh button and pull-to-refresh.
+  // Unlike the live handler this waits for completion and reports what
+  // actually changed, so the toast cannot claim a successful sync that
+  // never happened.
+  function refreshNow() {
+    var c = cfg();
+    var result = { ok: false, added: 0, changed: 0, reason: '' };
+    if (!localDb || c.enabled === false) {
+      result.reason = 'local';
+      return Promise.resolve(result);
+    }
+    if (!isOnline()) {
+      result.reason = 'offline';
+      emit('offline');
+      return Promise.resolve(result);
+    }
+    if (!c.remoteUrl) {
+      result.reason = 'local';
+      return Promise.resolve(result);
+    }
+
+    var before = snapshotMirror();
+    emit('syncing');
+    return isReachable().then(function (reachable) {
+      if (!reachable) {
+        result.reason = 'unavailable';
+        emit('unavailable');
+        return result;
+      }
+      var isAdmin = false;
+      try { isAdmin = !!(typeof STATE !== 'undefined' && STATE.isAdmin); } catch (_) {}
+      var readOnly = !!(c.guestPushDisabled) && !isAdmin;
+      try { remoteDb = remoteDb || new PouchDB(c.remoteUrl); }
+      catch (e) { result.reason = 'error'; emit('error'); return result; }
+
+      var repl = readOnly
+        ? localDb.replicate.from(remoteDb, { live: false, retry: false })
+        : localDb.sync(remoteDb, { live: false, retry: false });
+
+      return new Promise(function (resolve) {
+        var done = false;
+        var timer = setTimeout(function () {
+          if (!result.reason) { result.reason = 'error'; emit('error'); }
+          finish();
+        }, 10000);
+        function finish() {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          try { repl.cancel(); } catch (_) {}
+          resolve(result);
+        }
+        repl.on('change', function () { emit('syncing'); });
+        repl.on('complete', function () { finish(); });
+        repl.on('error', function (e) {
+          console.warn('[Sync] refresh error:', e);
+          result.reason = isOnline() ? 'error' : 'offline';
+          emit(result.reason);
+          finish();
+        });
+      });
+    }).then(function () {
+      if (result.reason) return result;
+      return applyRemoteDocs().then(function () {
+        readLocalMirror().forEach(function (s) {
+          var id = String(s.id);
+          if (!Object.prototype.hasOwnProperty.call(before, id)) result.added++;
+          else if (before[id] !== JSON.stringify(s)) result.changed++;
+        });
+        result.ok = true;
+        emit(isOnline() ? 'live' : 'offline');
+        return result;
+      });
+    }).catch(function (e) {
+      console.warn('[Sync] refresh failed:', e);
+      result.ok = false;
+      result.reason = 'error';
+      emit('error');
+      return result;
+    });
+  }
 
   // PouchDB doc _id for a shop. Preloaded numeric ids -> 'shop_1', new ids kept.
   function docIdFor(shop) {
@@ -188,16 +304,30 @@ var PouchSync = (function () {
           }
         } } catch (_) {}
       })
-      .on('paused', function () { emit(navigator.onLine === false ? 'offline' : 'paused'); })
+      .on('paused', function () {
+        if (!isOnline()) { emit('offline'); return; }
+        isReachable().then(function (ok) { emit(ok ? 'paused' : 'unavailable'); });
+      })
       .on('active', function () { emit('syncing'); })
       .on('denied', function (e) { console.warn('[Sync] denied:', e); emit('error', e); })
       .on('error', function (e) {
         console.warn('[Sync] error:', e);
-        emit(navigator.onLine === false ? 'offline' : 'error', e);
+        if (!isOnline()) { emit('offline', e); return; }
+        isReachable().then(function (ok) { emit(ok ? 'error' : 'unavailable', e); });
       });
+
+    clearInterval(statusWatch);
+    statusWatch = setInterval(function () {
+      if (status !== 'syncing') return;
+      isReachable().then(function (ok) {
+        if (status === 'syncing') emit(ok ? 'paused' : 'unavailable');
+      });
+    }, 8000);
   }
 
   function stopReplication() {
+    clearInterval(statusWatch);
+    statusWatch = null;
     try { if (handler && handler.cancel) handler.cancel(); } catch (_) {}
     handler = null;
   }
@@ -269,7 +399,11 @@ var PouchSync = (function () {
         if (c.remoteUrl) startReplication();
         else emit('local');
         // Re-evaluate role on login/logout (guest pull-only vs admin sync).
-        document.addEventListener('online', function () { if (c.remoteUrl) startReplication(); refreshUI(); });
+        document.addEventListener('online', function () {
+          probeAt = 0; probeOk = null;
+          if (c.remoteUrl) startReplication();
+          refreshUI();
+        });
         document.addEventListener('offline', function () { emit('offline'); });
       })
       .catch(function (e) { console.warn('[Sync] init failed:', e); emit('local'); });
@@ -285,6 +419,7 @@ var PouchSync = (function () {
   return {
     init: init,
     pushMirror: pushMirror,
+    refreshNow: refreshNow,
     applyRemoteDocs: applyRemoteDocs,
     refreshRole: refreshRole,
     startReplication: startReplication,

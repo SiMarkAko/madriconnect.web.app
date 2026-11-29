@@ -1,4 +1,4 @@
-// MadriConnect — PouchDB sync configuration.
+// MadriFinder — PouchDB sync configuration.
 // ---------------------------------------------------------------------------
 // Admin edits on one phone sync to a central CouchDB, then down to all guests.
 // Works offline-first: app always reads/writes the LOCAL PouchDB first,
